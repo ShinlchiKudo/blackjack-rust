@@ -13,6 +13,7 @@ use crate::hand::Hand;
 use crate::payout::{Outcome, insurance_cost, insurance_payout, payout};
 use crate::save::{self, SaveData};
 use crate::shoe::Shoe;
+use crate::stats::Stats;
 use crate::table;
 
 /// Chips at the start of a new game.
@@ -86,6 +87,8 @@ pub struct PlayerHand {
     pub bet: u32,
     /// Set when the hand is finished.
     pub end: Option<HandEnd>,
+    /// True when the bet of this hand was doubled.
+    pub doubled: bool,
 }
 
 impl PlayerHand {
@@ -94,6 +97,7 @@ impl PlayerHand {
             hand: Hand::new(),
             bet,
             end: None,
+            doubled: false,
         }
     }
 }
@@ -149,19 +153,32 @@ pub struct Blackjack {
     hands: Vec<PlayerHand>,
     dealer: Hand,
     phase: Phase,
+    /// Chips before the bet of the current round, to know the round's net result.
+    round_start_chips: u32,
+    /// Statistics of this game (reset at game over or a new game).
+    game_stats: Stats,
+    /// Statistics of all games (never reset).
+    all_time: Stats,
 }
 
 impl Blackjack {
-    /// A new game with 1000 chips at table 1.
-    pub fn new(name: &str) -> Blackjack {
-        Blackjack::with_shoe(name.to_string(), START_CHIPS, 1, 1, Shoe::new())
+    /// A new game with 1000 chips at table 1. `all_time` are the statistics of earlier games.
+    pub fn new(name: &str, all_time: Stats) -> Blackjack {
+        let mut game = Blackjack::with_shoe(name.to_string(), START_CHIPS, 1, 1, Shoe::new());
+        game.all_time = all_time;
+        game.note_chips_and_table();
+        game
     }
 
     /// Continues a saved game. Table numbers from the file are kept in range.
-    pub fn from_save(data: SaveData) -> Blackjack {
+    pub fn from_save(data: SaveData, all_time: Stats) -> Blackjack {
         let highest = data.highest_table.clamp(1, table::COUNT);
         let table = data.table.clamp(1, highest);
-        Blackjack::with_shoe(data.name, data.chips, table, highest, Shoe::new())
+        let mut game = Blackjack::with_shoe(data.name, data.chips, table, highest, Shoe::new());
+        game.game_stats = data.stats;
+        game.all_time = all_time;
+        game.note_chips_and_table();
+        game
     }
 
     fn with_shoe(name: String, chips: u32, table: u32, highest_table: u32, shoe: Shoe) -> Blackjack {
@@ -174,6 +191,9 @@ impl Blackjack {
             hands: Vec::new(),
             dealer: Hand::new(),
             phase: if chips == 0 { Phase::GameOver } else { Phase::Betting },
+            round_start_chips: chips,
+            game_stats: Stats::starting(chips, highest_table),
+            all_time: Stats::starting(chips, highest_table),
         }
     }
 
@@ -247,6 +267,16 @@ impl Blackjack {
         ph.hand.is_pair() && self.hands.len() < MAX_HANDS && self.chips >= ph.bet
     }
 
+    /// Statistics of this game.
+    pub fn game_stats(&self) -> &Stats {
+        &self.game_stats
+    }
+
+    /// Statistics of all games, this one included.
+    pub fn all_time_stats(&self) -> &Stats {
+        &self.all_time
+    }
+
     /// Everything that has to survive closing the game.
     pub fn save_data(&self) -> SaveData {
         SaveData {
@@ -255,6 +285,7 @@ impl Blackjack {
             chips: self.chips,
             table: self.table,
             highest_table: self.highest_table,
+            stats: self.game_stats.clone(),
         }
     }
 
@@ -355,6 +386,8 @@ impl Blackjack {
         self.hands.clear();
         self.dealer = Hand::new();
         self.phase = Phase::Betting;
+        self.game_stats = Stats::starting(START_CHIPS, 1);
+        self.note_chips_and_table();
     }
 
     // ----- Dealing, insurance and Blackjack -----
@@ -362,6 +395,7 @@ impl Blackjack {
     /// Takes the bet, deals player, dealer, player, dealer and goes on with
     /// insurance or the Blackjack check.
     fn place_bet(&mut self, bet: u32, last_chance: bool, events: &mut Vec<Event>) {
+        self.round_start_chips = self.chips;
         self.chips -= bet;
         events.push(Event::BetPlaced {
             bet,
@@ -396,6 +430,7 @@ impl Blackjack {
     fn insurance(&mut self, cost: u32, yes: bool, events: &mut Vec<Event>) {
         if yes {
             self.chips -= cost;
+            self.both(|s| s.insurances += 1);
             events.push(Event::InsuranceTaken {
                 cost,
                 chips_left: self.chips,
@@ -420,6 +455,9 @@ impl Blackjack {
             return;
         }
 
+        if player_bj {
+            self.both(|s| s.blackjacks += 1);
+        }
         let outcome = match (player_bj, dealer_bj) {
             (true, true) => Outcome::Push,
             (true, false) => Outcome::Blackjack,
@@ -465,6 +503,8 @@ impl Blackjack {
         }
         self.chips -= self.hands[i].bet;
         self.hands[i].bet *= 2;
+        self.hands[i].doubled = true;
+        self.both(|s| s.doubles += 1);
         let card = self.shoe.draw();
         self.hands[i].hand.add(card);
         events.push(Event::Doubled {
@@ -489,6 +529,7 @@ impl Blackjack {
             return Err(ActionError::CantSurrender);
         }
         self.hands[i].end = Some(HandEnd::Surrender);
+        self.both(|s| s.surrenders += 1);
         events.push(Event::Surrendered { hand: i });
         self.after_action(i, events);
         Ok(())
@@ -502,6 +543,7 @@ impl Blackjack {
         }
         let bet = self.hands[i].bet;
         self.chips -= bet;
+        self.both(|s| s.splits += 1);
 
         let aces = self.hands[i].hand.cards()[0].rank == Rank::Ace;
         let mut new_hand = PlayerHand::new(bet);
@@ -596,6 +638,9 @@ impl Blackjack {
             let bet = self.hands[i].bet;
             let back = payout(outcome, bet);
             self.chips += back;
+            if outcome == Outcome::Win && self.hands[i].doubled {
+                self.both(|s| s.doubles_won += 1);
+            }
             events.push(Event::HandSettled {
                 hand: i,
                 of: count,
@@ -607,8 +652,11 @@ impl Blackjack {
         self.end_round(events);
     }
 
-    /// Opens new tables and checks that the player can still pay their table.
+    /// Counts the round, opens new tables and checks that the player can still pay their table.
     fn end_round(&mut self, events: &mut Vec<Event>) {
+        let net = i64::from(self.chips) - i64::from(self.round_start_chips);
+        self.both(|s| s.record_round(net));
+
         events.push(Event::RoundEnded { chips: self.chips });
         if self.chips == 0 {
             self.phase = Phase::GameOver;
@@ -620,6 +668,7 @@ impl Blackjack {
             events.push(Event::TableUnlocked { table: t });
         }
         self.highest_table = self.highest_table.max(reached);
+        self.note_chips_and_table();
 
         self.phase = Phase::RoundOver;
         if self.table > 1 && self.chips < table::smallest_bet(self.table) {
@@ -636,6 +685,21 @@ impl Blackjack {
 
     fn hand_copies(&self) -> Vec<Hand> {
         self.hands.iter().map(|ph| ph.hand.clone()).collect()
+    }
+
+    /// Counts something in both statistics, this game and all time.
+    fn both(&mut self, count: impl Fn(&mut Stats)) {
+        count(&mut self.game_stats);
+        count(&mut self.all_time);
+    }
+
+    /// Most chips and the highest table only go up, in both statistics.
+    fn note_chips_and_table(&mut self) {
+        let (chips, table) = (self.chips, self.highest_table);
+        self.both(|s| {
+            s.note_chips(chips);
+            s.note_table(table);
+        });
     }
 }
 
@@ -706,6 +770,7 @@ mod tests {
             hand: hand(ranks),
             bet: 100,
             end: Some(HandEnd::Stand),
+            doubled: false,
         }
     }
 
@@ -989,5 +1054,103 @@ mod tests {
         assert_eq!(g.shoe.discarded(), 4);
         assert!(g.hands().is_empty());
         assert_eq!(g.phase(), Phase::Betting);
+    }
+
+    // ----- Statistics -----
+
+    #[test]
+    fn a_round_counts_by_its_net_result() {
+        // Player 8 + 8, dealer 10 + 7. Split: Three to hand 1, Ten to hand 2.
+        // Hand 1 doubles (Ten = 21), hand 2 stands on 18; both win.
+        let mut g = game(1000, &[Eight, Ten, Eight, Seven, Three, Ten, Ten]);
+        g.apply(Action::Bet(3)).unwrap();
+        g.apply(Action::Split).unwrap();
+        g.apply(Action::Double).unwrap();
+        g.apply(Action::Stand).unwrap();
+        assert_eq!(g.chips(), 1300);
+
+        let s = g.game_stats();
+        assert_eq!((s.rounds, s.wins, s.losses, s.pushes), (1, 1, 0, 0));
+        assert_eq!((s.biggest_win, s.most_chips, s.current_streak), (300, 1300, 1));
+        assert_eq!((s.splits, s.doubles, s.doubles_won), (1, 1, 1));
+        assert_eq!(g.all_time_stats().rounds, 1);
+    }
+
+    #[test]
+    fn one_won_and_one_lost_split_hand_is_a_push() {
+        let mut g = game(1000, &[Ace, Nine, Ace, Seven, King, Five, Two]);
+        g.apply(Action::Bet(3)).unwrap();
+        g.apply(Action::Split).unwrap();
+        let s = g.game_stats();
+        assert_eq!((s.rounds, s.pushes), (1, 1));
+        // 21 after a split is no Blackjack.
+        assert_eq!(s.blackjacks, 0);
+    }
+
+    #[test]
+    fn blackjack_surrender_and_insurance_are_counted() {
+        let mut g = game(1000, &[Ace, Nine, King, Seven]);
+        g.apply(Action::Bet(3)).unwrap();
+        assert_eq!((g.game_stats().blackjacks, g.game_stats().wins), (1, 1));
+
+        let mut g = game(1000, &[Ten, Ten, Six, Seven]);
+        g.apply(Action::Bet(3)).unwrap();
+        g.apply(Action::Surrender).unwrap();
+        let s = g.game_stats();
+        assert_eq!((s.surrenders, s.losses, s.biggest_loss), (1, 1, 50));
+
+        // Insurance covers the dealer's Blackjack exactly: a push.
+        let mut g = game(1000, &[Ten, Ace, Nine, King]);
+        g.apply(Action::Bet(3)).unwrap();
+        g.apply(Action::Insurance(true)).unwrap();
+        let s = g.game_stats();
+        assert_eq!((s.insurances, s.pushes), (1, 1));
+    }
+
+    #[test]
+    fn a_new_table_is_counted() {
+        let mut g = game(1950, &[Ten, Ten, Nine, Eight]);
+        g.apply(Action::Bet(5)).unwrap();
+        g.apply(Action::Stand).unwrap();
+        assert_eq!(g.game_stats().highest_table, 2);
+        assert_eq!(g.all_time_stats().highest_table, 2);
+    }
+
+    #[test]
+    fn new_game_resets_this_game_but_not_all_time() {
+        let mut g = game(20, &[Ten, Ten, Seven, Nine]);
+        g.apply(Action::Bet(1)).unwrap();
+        g.apply(Action::Stand).unwrap();
+        assert_eq!(g.phase(), Phase::GameOver);
+        assert_eq!(g.game_stats().losses, 1);
+
+        g.apply(Action::NewGame).unwrap();
+        assert_eq!(g.game_stats(), &Stats::starting(1000, 1));
+        assert_eq!(g.all_time_stats().rounds, 1);
+        assert_eq!(g.all_time_stats().most_chips, 1000);
+    }
+
+    #[test]
+    fn a_saved_game_keeps_its_statistics() {
+        let mut stats = Stats::starting(1000, 1);
+        stats.record_round(500);
+        let data = SaveData {
+            version: save::VERSION,
+            name: "Flo".to_string(),
+            chips: 1500,
+            table: 1,
+            highest_table: 1,
+            stats,
+        };
+        let all_time = Stats {
+            rounds: 50,
+            ..Stats::default()
+        };
+
+        let g = Blackjack::from_save(data, all_time);
+        assert_eq!(g.game_stats().rounds, 1);
+        assert_eq!(g.all_time_stats().rounds, 50);
+        assert_eq!(g.all_time_stats().most_chips, 1500);
+        assert_eq!(g.save_data().stats.rounds, 1);
     }
 }

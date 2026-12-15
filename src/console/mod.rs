@@ -22,18 +22,20 @@ pub fn run() {
     println!("{}", text::WELCOME);
 
     // Continue a saved game, or start a new one with a name.
+    // The all-time statistics come along either way.
+    let all_time = save::load_all_time();
     let mut game = match save::load() {
         Some(data) => {
             println!("{}", text::welcome_back(&data.name, data.chips));
             println!("{}", text::CONTINUE_OR_NEW);
             if read_key() == 'N' {
                 println!();
-                Blackjack::new(&ask_name())
+                Blackjack::new(&ask_name(), all_time)
             } else {
-                Blackjack::from_save(data)
+                Blackjack::from_save(data, all_time)
             }
         }
-        None => Blackjack::new(&ask_name()),
+        None => Blackjack::new(&ask_name(), all_time),
     };
     store(&game);
     println!();
@@ -53,10 +55,11 @@ pub fn run() {
                 let _ = act(&mut game, Action::NextRound);
             }
             Phase::GameOver => {
-                // Game over resets the saved state.
+                // Game over resets the saved state (the all-time statistics stay).
                 save::delete();
                 println!();
                 println!("{}", text::GAME_OVER);
+                println!("{}", text::game_over_summary(game.game_stats()));
                 println!("{}", text::NEW_OR_QUIT);
                 if read_key() != 'N' {
                     return;
@@ -89,14 +92,18 @@ fn act(game: &mut Blackjack, action: Action) -> Result<(), ActionError> {
     Ok(())
 }
 
-/// Writes the save file. A failed save is shown, but the game goes on.
+/// Writes the save file and the all-time statistics. A failed save is shown,
+/// but the game goes on.
 fn store(game: &Blackjack) {
-    if let Err(error) = save::store(&game.save_data()) {
+    let result = save::store(&game.save_data())
+        .and_then(|()| save::store_all_time(game.all_time_stats()));
+    if let Err(error) = result {
         println!("{}", text::save_failed(&error));
     }
 }
 
-/// The bet menu: keys 1 to 5 bet, T changes the table. Below 20 chips: Last chance.
+/// The bet menu: keys 1 to 5 bet, T changes the table, I shows the statistics.
+/// Below 20 chips: Last chance.
 fn betting(game: &mut Blackjack) {
     if game.is_last_chance() {
         let _ = act(game, Action::LastChance);
@@ -111,6 +118,12 @@ fn betting(game: &mut Blackjack) {
         let key = read_key();
         if key == 'T' {
             choose_table(game);
+            return;
+        }
+        if key == 'I' {
+            println!();
+            println!("{}", text::stats_table(game.game_stats(), game.all_time_stats()));
+            println!();
             return;
         }
         match key.to_digit(10) {

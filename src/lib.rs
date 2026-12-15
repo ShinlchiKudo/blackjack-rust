@@ -8,4 +8,5 @@ pub mod payout;
 pub mod rules;
 pub mod save;
 pub mod shoe;
+pub mod stats;
 pub mod table;

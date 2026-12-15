@@ -4,6 +4,7 @@
 use blackjack::card::Card;
 use blackjack::hand::Hand;
 use blackjack::payout::Outcome;
+use blackjack::stats::Stats;
 use blackjack::table;
 
 // ----- Start -----
@@ -27,7 +28,7 @@ pub fn save_failed(error: &std::io::Error) -> String {
 // ----- Bets and tables -----
 
 pub const NOT_ENOUGH_CHIPS: &str = "You don't have enough chips for this bet!";
-pub const WRONG_BET_KEY: &str = "!! Press 1 to 5 or T !!";
+pub const WRONG_BET_KEY: &str = "!! Press 1 to 5, T or I !!";
 pub const PRESS_T: &str = "Press T to change tables.";
 pub const RESHUFFLE: &str = "Cut card reached, shuffling the shoe…";
 
@@ -41,7 +42,7 @@ pub fn bet_keys(bets: &[u32; 5]) -> String {
         .enumerate()
         .map(|(i, bet)| format!("({}) {}", i + 1, bet))
         .collect();
-    format!("{} (T) Change table", keys.join(" "))
+    format!("{} (T) Change table (I) Stats", keys.join(" "))
 }
 
 pub fn table_list(highest: u32) -> String {
@@ -180,4 +181,53 @@ pub fn result(outcome: Outcome, bet: u32, payout: u32) -> String {
 
 pub fn chips_now(chips: u32) -> String {
     format!("You have {} chips.", chips)
+}
+
+// ----- Statistics -----
+
+/// The win rate as "47%", or "–" before the first round.
+fn win_rate(stats: &Stats) -> String {
+    match stats.win_rate() {
+        Some(percent) => format!("{}%", percent),
+        None => "–".to_string(),
+    }
+}
+
+/// Both statistics side by side (key I in the bet menu).
+pub fn stats_table(game: &Stats, all: &Stats) -> String {
+    let won_lost_push = |s: &Stats| format!("{}/{}/{}", s.wins, s.losses, s.pushes);
+    let doubles = |s: &Stats| format!("{} ({})", s.doubles, s.doubles_won);
+    let rows: Vec<(&str, String, String)> = vec![
+        ("Rounds played", game.rounds.to_string(), all.rounds.to_string()),
+        ("Won / lost / push", won_lost_push(game), won_lost_push(all)),
+        ("Win rate", win_rate(game), win_rate(all)),
+        ("Biggest win", game.biggest_win.to_string(), all.biggest_win.to_string()),
+        ("Biggest loss", game.biggest_loss.to_string(), all.biggest_loss.to_string()),
+        ("Most chips", game.most_chips.to_string(), all.most_chips.to_string()),
+        ("Longest win streak", game.longest_streak.to_string(), all.longest_streak.to_string()),
+        ("Blackjacks", game.blackjacks.to_string(), all.blackjacks.to_string()),
+        ("Doubles (won)", doubles(game), doubles(all)),
+        ("Splits", game.splits.to_string(), all.splits.to_string()),
+        ("Surrenders", game.surrenders.to_string(), all.surrenders.to_string()),
+        ("Insurances", game.insurances.to_string(), all.insurances.to_string()),
+        ("Highest table", game.highest_table.to_string(), all.highest_table.to_string()),
+    ];
+
+    let mut table = format!("{:<20}{:>12}{:>12}", "Statistics", "This game", "All time");
+    for (label, this_game, all_time) in rows {
+        table.push_str(&format!("\n{:<20}{:>12}{:>12}", label, this_game, all_time));
+    }
+    table
+}
+
+/// A short summary of the game that just ended.
+pub fn game_over_summary(game: &Stats) -> String {
+    format!(
+        "This game: {} rounds · {} won · biggest win {} · most chips {} · longest win streak {}",
+        game.rounds,
+        win_rate(game),
+        game.biggest_win,
+        game.most_chips,
+        game.longest_streak
+    )
 }
