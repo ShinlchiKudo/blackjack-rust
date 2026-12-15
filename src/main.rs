@@ -1,14 +1,8 @@
-mod card;
-mod game;
-mod hand;
-mod input;
-mod payout;
-mod save;
-mod shoe;
-mod table;
+//! The console (text) version of Blackjack. The rules live in the library
+//! (`src/lib.rs`); this program only reads keys and prints.
 
-use game::Game;
+mod console;
 
 fn main() {
-    Game::new().run();
+    console::run();
 }

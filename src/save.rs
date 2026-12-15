@@ -11,9 +11,16 @@ use serde::{Deserialize, Serialize};
 const FOLDER: &str = "Blackjack";
 const FILE: &str = "save.json";
 
+/// Version of the save format. Raise it when the format changes,
+/// so a newer game can still read (and convert) older saves.
+pub const VERSION: u32 = 1;
+
 /// Everything the game keeps between two starts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SaveData {
+    /// Format version; saves from before this field load as 0.
+    #[serde(default)]
+    pub version: u32,
     pub name: String,
     pub chips: u32,
     /// The table the player sits at.
@@ -80,6 +87,7 @@ mod tests {
 
     fn sample() -> SaveData {
         SaveData {
+            version: VERSION,
             name: "Flo".to_string(),
             chips: 2340,
             table: 2,
@@ -103,6 +111,17 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "this is not json").unwrap();
         assert_eq!(load_from(&path), None);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn old_save_without_version_still_loads() {
+        let path = temp_path("oldformat");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, r#"{"name":"Flo","chips":2340,"table":2,"highest_table":2}"#).unwrap();
+        let data = load_from(&path).unwrap();
+        assert_eq!(data.version, 0);
+        assert_eq!(data.chips, 2340);
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

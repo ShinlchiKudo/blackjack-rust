@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::card::{Card, Rank};
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Hand {
     cards: Vec<Card>,
 }
@@ -54,7 +54,6 @@ impl Hand {
     }
 
     /// True when an Ace still counts as 11 (e.g. Ace + 6 = soft 17).
-    #[allow(dead_code)] // for later (e.g. showing "soft 17")
     pub fn is_soft(&self) -> bool {
         self.total_and_soft().1
     }
@@ -66,14 +65,6 @@ impl Hand {
 
     pub fn is_bust(&self) -> bool {
         self.total() > 21
-    }
-
-    /// Only the first card with its value, e.g. "Four of Spades (4)".
-    pub fn first_card_text(&self) -> String {
-        match self.cards.first() {
-            Some(card) => format!("{} ({})", card, card.rank.value()),
-            None => String::new(),
-        }
     }
 }
 
@@ -159,6 +150,5 @@ mod tests {
         h.add(Card { rank: Rank::Ace, suit: Suit::Spades });
         h.add(Card { rank: Rank::King, suit: Suit::Hearts });
         assert_eq!(h.to_string(), "Ace of Spades, King of Hearts (21)");
-        assert_eq!(h.first_card_text(), "Ace of Spades (11)");
     }
 }
