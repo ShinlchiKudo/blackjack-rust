@@ -47,10 +47,12 @@ impl Shoe {
         self.cards.pop().expect("The shoe is empty!")
     }
 
+    #[allow(dead_code)] // for later (graphics) and tests
     pub fn cards_left(&self) -> usize {
         self.cards.len()
     }
 
+    #[allow(dead_code)] // for later (graphics) and tests
     pub fn discarded(&self) -> usize {
         self.discard.len()
     }

@@ -44,6 +44,7 @@ impl Hand {
     }
 
     /// True when an Ace still counts as 11 (e.g. Ace + 6 = soft 17).
+    #[allow(dead_code)] // for later (e.g. showing "soft 17")
     pub fn is_soft(&self) -> bool {
         self.total_and_soft().1
     }
