@@ -3,10 +3,9 @@ use crate::hand::Hand;
 use crate::input::{clear_screen, pause, read_key, read_line};
 use crate::payout::{Outcome, insurance_cost, insurance_payout, payout};
 use crate::shoe::Shoe;
+use crate::table;
 
 const START_CHIPS: u32 = 1000;
-/// Table 1 bets, picked with the keys 1 to 5.
-const BETS: [u32; 5] = [20, 40, 100, 200, 300];
 /// Most hands a player can have after splitting.
 const MAX_HANDS: usize = 4;
 /// Pause between dealer cards.
@@ -44,6 +43,10 @@ pub struct Game {
     name: String,
     chips: u32,
     shoe: Shoe,
+    /// The table the player sits at.
+    table: u32,
+    /// The highest opened table; tables open in order, so 1 to this one are open.
+    highest_table: u32,
 }
 
 impl Game {
@@ -52,6 +55,8 @@ impl Game {
             name: String::new(),
             chips: START_CHIPS,
             shoe: Shoe::new(),
+            table: 1,
+            highest_table: 1,
         }
     }
 
@@ -75,6 +80,8 @@ impl Game {
                 }
                 self.chips = START_CHIPS;
                 self.shoe = Shoe::new();
+                self.table = 1;
+                self.highest_table = 1;
                 println!();
             }
         }
@@ -87,8 +94,12 @@ impl Game {
             self.shoe.reshuffle();
         }
 
-        // 2. Pick the bet; it is taken right away
-        let last_chance = self.chips < BETS[0];
+        // 2. Pick table and bet; the bet is taken right away.
+        // Below table 1's smallest bet: Last chance, always at table 1.
+        let last_chance = self.chips < table::smallest_bet(1);
+        if last_chance {
+            self.table = 1;
+        }
         let bet = if last_chance { self.chips } else { self.choose_bet() };
         self.chips -= bet;
 
@@ -170,29 +181,98 @@ impl Game {
         self.finish_round(hands, dealer);
     }
 
-    /// Shows the bet menu until a valid bet is picked.
-    fn choose_bet(&self) -> u32 {
-        println!("Table 1 · You have {} chips. Choose your bet:", self.chips);
-        let keys: Vec<String> = BETS
-            .iter()
-            .enumerate()
-            .map(|(i, bet)| format!("({}) {}", i + 1, bet))
-            .collect();
-        println!("{}", keys.join(" "));
-
+    /// Shows the bet menu of the current table until a valid bet is picked.
+    /// T opens the table choice; at a table that is too expensive a smaller one is offered.
+    fn choose_bet(&mut self) -> u32 {
+        // Outer loop: (re)show the menu, e.g. after the table changed.
         loop {
-            let key = read_key();
-            match key.to_digit(10) {
-                Some(n @ 1..=5) => {
-                    let bet = BETS[n as usize - 1];
-                    if bet <= self.chips {
-                        return bet;
-                    }
-                    println!("You don't have enough chips for this bet!");
+            let bets = table::bets(self.table);
+            println!(
+                "Table {} · You have {} chips. Choose your bet:",
+                self.table, self.chips
+            );
+            let keys: Vec<String> = bets
+                .iter()
+                .enumerate()
+                .map(|(i, bet)| format!("({}) {}", i + 1, bet))
+                .collect();
+            println!("{} (T) Change table", keys.join(" "));
+
+            // Inner loop: wait for keys until a bet is placed or the menu must be shown again.
+            loop {
+                let key = read_key();
+                if key == 'T' {
+                    self.choose_table();
+                    break;
                 }
-                _ => println!("!! Press 1 to 5 !!"),
+                match key.to_digit(10) {
+                    Some(n @ 1..=5) => {
+                        let bet = bets[n as usize - 1];
+                        if self.chips < bets[0] {
+                            if self.offer_smaller_table() {
+                                break;
+                            }
+                        } else if bet <= self.chips {
+                            return bet;
+                        } else {
+                            println!("You don't have enough chips for this bet!");
+                        }
+                    }
+                    _ => println!("!! Press 1 to 5 or T !!"),
+                }
             }
         }
+    }
+
+    /// Lists all opened tables with their bets. The table's key picks it,
+    /// any other key keeps the current table.
+    fn choose_table(&mut self) {
+        let list: Vec<String> = (1..=self.highest_table)
+            .map(|t| {
+                let bets = table::bets(t);
+                format!("({}) {}–{}", table::key(t), bets[0], bets[4])
+            })
+            .collect();
+        println!("Choose a table: {}", list.join(" "));
+
+        if let Some(t) = table::from_key(read_key()) {
+            if t <= self.highest_table {
+                self.table = t;
+            }
+        }
+        println!();
+    }
+
+    /// Asks to move to the highest opened table whose smallest bet the player can pay.
+    /// Returns true when the player moved.
+    fn offer_smaller_table(&mut self) -> bool {
+        let Some(target) = table::best_payable(self.highest_table, self.chips) else {
+            return false;
+        };
+        println!(
+            "You can't pay the smallest bet here. Move to table {}? (Y) Yes (Any Key) No",
+            target
+        );
+        if read_key() == 'Y' {
+            self.table = target;
+            println!("You move to table {}.", target);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Opens every table the chips reach for the first time.
+    fn unlock_tables(&mut self) {
+        let reached = table::opened_by(self.chips);
+        if reached <= self.highest_table {
+            return;
+        }
+        for t in self.highest_table + 1..=reached {
+            println!("New table unlocked: Table {}!", t);
+        }
+        println!("Press T to change tables.");
+        self.highest_table = reached;
     }
 
     /// Asks for insurance when the dealer shows an Ace and the player has no Blackjack.
@@ -365,7 +445,8 @@ impl Game {
         println!();
     }
 
-    /// Discards all cards and waits a moment before the next round.
+    /// Discards all cards, opens new tables, checks that the current table is still
+    /// payable and waits a moment before the next round.
     fn finish_round(&mut self, hands: Vec<PlayerHand>, mut dealer: Hand) {
         println!("You have {} chips.", self.chips);
 
@@ -374,10 +455,28 @@ impl Game {
         }
         self.shoe.discard(dealer.take_cards());
 
-        if self.chips > 0 {
-            pause(RESULT_PAUSE_MS);
-            println!();
+        if self.chips == 0 {
+            return; // game over
         }
+
+        self.unlock_tables();
+
+        // A question already waits for a key, so the pause is only needed without one.
+        let mut asked = false;
+        if self.table > 1 && self.chips < table::smallest_bet(self.table) {
+            if self.chips < table::smallest_bet(1) {
+                // No table is payable: back to table 1, where Last chance applies.
+                println!("You move to table 1.");
+                self.table = 1;
+            } else {
+                self.offer_smaller_table();
+                asked = true;
+            }
+        }
+        if !asked {
+            pause(RESULT_PAUSE_MS);
+        }
+        println!();
     }
 }
 
