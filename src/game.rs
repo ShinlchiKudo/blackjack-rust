@@ -2,6 +2,7 @@ use crate::card::Rank;
 use crate::hand::Hand;
 use crate::input::{clear_screen, pause, read_key, read_line};
 use crate::payout::{Outcome, insurance_cost, insurance_payout, payout};
+use crate::save::{self, SaveData};
 use crate::shoe::Shoe;
 use crate::table;
 
@@ -63,15 +64,30 @@ impl Game {
     pub fn run(&mut self) {
         clear_screen();
         println!("Welcome to the Casino");
-        print!("What's your name? ");
-        self.name = read_line();
-        println!("Welcome {}!", self.name);
+
+        // Continue a saved game, or start a new one with a name.
+        match save::load() {
+            Some(data) => {
+                println!("Welcome back {}! You have {} chips.", data.name, data.chips);
+                println!("(Any Key) Continue (N) New game");
+                if read_key() == 'N' {
+                    println!();
+                    self.ask_name();
+                } else {
+                    self.continue_from(data);
+                }
+            }
+            None => self.ask_name(),
+        }
+        self.save();
         println!();
 
         loop {
             self.play_round();
 
             if self.chips == 0 {
+                // Game over resets the saved state.
+                save::delete();
                 println!();
                 println!("You're out of chips. Game over!");
                 println!("(N) New game (Any Key) Quit");
@@ -82,8 +98,44 @@ impl Game {
                 self.shoe = Shoe::new();
                 self.table = 1;
                 self.highest_table = 1;
+                self.save();
                 println!();
             }
+        }
+    }
+
+    /// Asks for the name (again, if only Enter was pressed) and greets the player.
+    fn ask_name(&mut self) {
+        loop {
+            print!("What's your name? ");
+            self.name = read_line();
+            if !self.name.is_empty() {
+                break;
+            }
+        }
+        println!("Welcome {}!", self.name);
+    }
+
+    /// Takes over a saved state. Table numbers from the file are kept in range.
+    fn continue_from(&mut self, data: SaveData) {
+        self.name = data.name;
+        self.chips = data.chips;
+        self.highest_table = data.highest_table.clamp(1, table::COUNT);
+        self.table = data.table.clamp(1, self.highest_table);
+    }
+
+    /// Writes name, chips and tables to the save file. Called whenever chips or the table
+    /// change, so closing the window mid-round doesn't give a bet back.
+    /// A failed save is shown, but the game goes on.
+    fn save(&self) {
+        let data = SaveData {
+            name: self.name.clone(),
+            chips: self.chips,
+            table: self.table,
+            highest_table: self.highest_table,
+        };
+        if let Err(err) = save::store(&data) {
+            println!("Could not save the game: {}", err);
         }
     }
 
@@ -102,6 +154,7 @@ impl Game {
         }
         let bet = if last_chance { self.chips } else { self.choose_bet() };
         self.chips -= bet;
+        self.save();
 
         // 3. Deal: player, dealer, player, dealer
         clear_screen();
@@ -238,6 +291,7 @@ impl Game {
         if let Some(t) = table::from_key(read_key()) {
             if t <= self.highest_table {
                 self.table = t;
+                self.save();
             }
         }
         println!();
@@ -255,6 +309,7 @@ impl Game {
         );
         if read_key() == 'Y' {
             self.table = target;
+            self.save();
             println!("You move to table {}.", target);
             true
         } else {
@@ -295,6 +350,7 @@ impl Game {
         );
         if read_key() == 'Y' {
             self.chips -= cost;
+            self.save();
             println!("You take insurance for {} chips, {} left.", cost, self.chips);
             cost
         } else {
@@ -351,6 +407,7 @@ impl Game {
                         continue;
                     }
                     self.chips -= hands[i].bet;
+                    self.save();
                     hands[i].bet *= 2;
                     let card = self.shoe.draw();
                     hands[i].hand.add(card);
@@ -397,6 +454,7 @@ impl Game {
     fn split(&mut self, hands: &mut Vec<PlayerHand>, i: usize) {
         let bet = hands[i].bet;
         self.chips -= bet;
+        self.save();
 
         let aces = hands[i].hand.cards()[0].rank == Rank::Ace;
         let mut new_hand = PlayerHand::new(bet);
@@ -460,6 +518,7 @@ impl Game {
         }
 
         self.unlock_tables();
+        self.save();
 
         // A question already waits for a key, so the pause is only needed without one.
         let mut asked = false;
@@ -468,6 +527,7 @@ impl Game {
                 // No table is payable: back to table 1, where Last chance applies.
                 println!("You move to table 1.");
                 self.table = 1;
+                self.save();
             } else {
                 self.offer_smaller_table();
                 asked = true;

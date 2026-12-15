@@ -1,7 +1,7 @@
 //! The 10 tables: fixed bets per table, and a new table opens with every 1000 chips.
 
 /// Number of tables.
-const COUNT: u32 = 10;
+pub const COUNT: u32 = 10;
 /// Table 1's bets; table N has N times these.
 const BASE_BETS: [u32; 5] = [20, 40, 100, 200, 300];
 /// Table N opens at N times this many chips.
