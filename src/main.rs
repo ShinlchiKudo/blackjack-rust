@@ -1,31 +1,34 @@
 mod card;
+mod hand;
 mod shoe;
 
+use hand::Hand;
 use shoe::Shoe;
 
 fn main() {
     let mut shoe = Shoe::new();
-    println!("Cards in the shoe: {}", shoe.cards_left());
+    let mut player = Hand::new();
+    let mut dealer = Hand::new();
 
-    // Play fake "rounds" of 5 cards until the cut card is reached.
-    let mut rounds = 0;
-    while !shoe.needs_reshuffle() {
-        let round: Vec<_> = (0..5).map(|_| shoe.draw()).collect();
-        shoe.discard(round);
-        rounds += 1;
+    // Deal order: player, dealer, player, dealer.
+    for _ in 0..2 {
+        player.add(shoe.draw());
+        dealer.add(shoe.draw());
     }
 
-    println!(
-        "After {} rounds: {} cards left, {} on the discard pile",
-        rounds,
-        shoe.cards_left(),
-        shoe.discarded()
-    );
+    println!("Your hand: {}", player);
+    println!("Dealer hand: {}", dealer.first_card_text());
 
-    println!("Cut card reached, shuffling the shoe…");
-    shoe.reshuffle();
+    if player.is_blackjack() {
+        println!("BlackJack!");
+    }
+
+    println!("(Full dealer hand: {})", dealer);
+
+    shoe.discard(player.take_cards());
+    shoe.discard(dealer.take_cards());
     println!(
-        "Cards in the shoe: {}, on the discard pile: {}",
+        "Cards left: {}, on the discard pile: {}",
         shoe.cards_left(),
         shoe.discarded()
     );
