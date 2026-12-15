@@ -20,9 +20,26 @@ pub fn payout(outcome: Outcome, bet: u32) -> u32 {
     }
 }
 
+/// What insurance costs: half the bet, rounded down.
+pub fn insurance_cost(bet: u32) -> u32 {
+    bet / 2
+}
+
+/// Chips back for insurance when the dealer has Blackjack (it pays 2:1).
+pub fn insurance_payout(insurance: u32) -> u32 {
+    insurance * 3
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn insurance() {
+        assert_eq!(insurance_cost(100), 50);
+        assert_eq!(insurance_cost(15), 7);
+        assert_eq!(insurance_payout(50), 150);
+    }
 
     #[test]
     fn win_pays_double() {

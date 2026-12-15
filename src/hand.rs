@@ -20,6 +20,16 @@ impl Hand {
         &self.cards
     }
 
+    /// A pair of the same rank (Queen + Queen, not Queen + King).
+    pub fn is_pair(&self) -> bool {
+        self.cards.len() == 2 && self.cards[0].rank == self.cards[1].rank
+    }
+
+    /// Takes the second card away for a split; the hand keeps its first card.
+    pub fn split_off(&mut self) -> Card {
+        self.cards.pop().expect("Can't split an empty hand")
+    }
+
     /// Gives the cards away (for the discard pile) and leaves the hand empty.
     pub fn take_cards(&mut self) -> Vec<Card> {
         std::mem::take(&mut self.cards)
@@ -124,6 +134,23 @@ mod tests {
         assert_eq!(h.total(), 22);
         assert!(h.is_bust());
         assert!(!hand(&[Rank::King, Rank::Ace]).is_bust());
+    }
+
+    #[test]
+    fn pairs() {
+        assert!(hand(&[Rank::Queen, Rank::Queen]).is_pair());
+        assert!(hand(&[Rank::Ace, Rank::Ace]).is_pair());
+        assert!(!hand(&[Rank::Queen, Rank::King]).is_pair());
+        assert!(!hand(&[Rank::Seven, Rank::Seven, Rank::Seven]).is_pair());
+    }
+
+    #[test]
+    fn split_off_leaves_first_card() {
+        let mut h = hand(&[Rank::Eight, Rank::Eight]);
+        let card = h.split_off();
+        assert_eq!(card.rank, Rank::Eight);
+        assert_eq!(h.cards().len(), 1);
+        assert_eq!(h.total(), 8);
     }
 
     #[test]
