@@ -2,6 +2,11 @@
 name = "blackjack"
 version = "0.1.0"
 edition = "2024"
+description = "A Blackjack game for one player against the dealer, with real casino rules"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ShinlchiKudo/blackjack-rust"
+readme = "README.md"
+publish = false
 
 [dependencies]
 crossterm = "0.29.0"
