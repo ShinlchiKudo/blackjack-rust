@@ -148,8 +148,10 @@ fn betting(game: &mut Blackjack) {
 fn choose_table(game: &mut Blackjack) {
     println!("{}", text::table_list(game.highest_table()));
     if let Some(t) = table::from_key(read_key()) {
-        // A table that isn't open is refused by the rules: the player stays.
-        let _ = act(game, Action::ChangeTable(t));
+        // A table that isn't open is refused by the rules: the player stays and is told why.
+        if act(game, Action::ChangeTable(t)).is_err() {
+            println!("{}", text::table_not_open(t));
+        }
     }
     println!();
 }

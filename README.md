@@ -30,6 +30,7 @@ Every choice is a single key press; only your name is typed and confirmed with E
 | --- | --- |
 | 1 to 5 | Pick a bet |
 | T | Change the table |
+| 1 to 9, 0 | In the table choice: pick a table (0 is table 10); any other key keeps your table |
 | I | Show the statistics |
 | H | Hit |
 | S | Stand |

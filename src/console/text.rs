@@ -66,6 +66,11 @@ pub fn moved_to_table(table: u32) -> String {
     format!("You move to table {}.", table)
 }
 
+/// Shown in the table choice when the picked table isn't open yet.
+pub fn table_not_open(table: u32) -> String {
+    format!("Table {} isn't open yet.", table)
+}
+
 pub fn table_unlocked(table: u32) -> String {
     format!("New table unlocked: Table {}!", table)
 }
