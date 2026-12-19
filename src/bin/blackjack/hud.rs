@@ -2,12 +2,15 @@
 //!
 //! Positions are in the engine's label units: the screen is 1920x1080, (0, 0)
 //! is the top left corner. Texts that belong to a hand follow its cards.
+//!
+//! Some labels are buttons: each stands for the key written on it, and a click on it does
+//! what that key does.
 
 use blackjack::rules::{Blackjack, Phase};
 use blackjack::stats::Stats;
 use blackjack::table;
 use loadoutlab_engine::glam::{Vec2, Vec3};
-use loadoutlab_engine::{Anchor, Engine, Label, Texts, ease_in_out};
+use loadoutlab_engine::{Anchor, Engine, Key, Label, Texts, ease_in_out};
 
 use crate::Screen;
 use crate::layout;
@@ -18,6 +21,9 @@ const TEXT_SIZE: f32 = 36.0; // Größe aller Texte
 
 /// The size of the letters of the title on the start screens.
 const TITLE_SIZE: f32 = 64.0;
+
+/// The size of the letters of the small stats box at the top right.
+const BOX_SIZE: f32 = 28.0;
 
 /// The table and the chips: top left.
 const CHIPS: Vec2 = Vec2::new(40.0, 56.0);
@@ -36,6 +42,12 @@ const STATISTICS: Vec2 = Vec2::new(960.0, 520.0);
 
 /// The middle of the bottom row of keys.
 const KEYS: Vec2 = Vec2::new(960.0, 1024.0);
+
+/// The right edge of the column at the top right: the buttons and the stats box.
+const RIGHT_EDGE: f32 = 1880.0;
+
+/// The space between the labels of the column at the top right.
+const COLUMN_GAP: f32 = 10.0;
 
 /// How far a row of keys lies above the next one.
 const ROW_STEP: f32 = 70.0;
@@ -67,6 +79,8 @@ const RED: [f32; 4] = [1.0, 0.25, 0.2, 1.0];
 const DIMMED: [f32; 4] = [1.0, 1.0, 1.0, 0.25];
 /// The plate behind every text.
 const PLATE: [f32; 4] = [0.0, 0.0, 0.0, 0.75];
+/// The plate of the button under the mouse: lighter, as if it were lit.
+pub const HOVER_PLATE: [f32; 4] = [0.3, 0.3, 0.3, 0.85];
 
 /// The rows of the statistics, top down; `stats_values` gives the numbers in the same order.
 const STATS_ROWS: [&str; 13] = [
@@ -85,8 +99,75 @@ const STATS_ROWS: [&str; 13] = [
     "stats-highest-table",
 ];
 
-/// A key in a row of keys: its text and its color.
-type KeyLabel = (String, [f32; 4]);
+/// A button before it has its place: its text, its key and its color.
+#[derive(Clone)]
+struct KeyButton {
+    /// What it says, for example "(H) Hit".
+    text: String,
+    /// The key written on it; "(Any Key)" is the space bar.
+    key: Key,
+    /// The color of its letters.
+    color: [f32; 4],
+    /// True when it works right now; otherwise it is dimmed.
+    possible: bool,
+}
+
+/// A button: white when it works right now, dimmed when it doesn't.
+fn button(text: String, key: Key, possible: bool) -> KeyButton {
+    let color = if possible { WHITE } else { DIMMED };
+    KeyButton {
+        text,
+        key,
+        color,
+        possible,
+    }
+}
+
+/// How a row of keys stands at the bottom.
+#[derive(Clone, Copy)]
+enum Align {
+    /// In the middle of the screen: the start screens and the menus.
+    Center,
+    /// At the left edge: the table.
+    Left,
+}
+
+/// A label the player can click.
+pub struct Button {
+    /// Its place in `Hud::labels`.
+    pub label: usize,
+    /// What a click does: the same as this key.
+    pub key: Key,
+    /// False when it is dimmed: it doesn't light up under the mouse, and a click says why
+    /// it doesn't work ("You can't split now!").
+    pub possible: bool,
+}
+
+/// Everything on the screen at this moment: the labels, and which of them are buttons.
+#[derive(Default)]
+pub struct Hud {
+    /// All labels, in the order they are drawn (the last one on top).
+    pub labels: Vec<Label>,
+    /// The labels that are buttons.
+    pub buttons: Vec<Button>,
+}
+
+impl Hud {
+    /// A label that is only text.
+    fn add(&mut self, label: Label) {
+        self.labels.push(label);
+    }
+
+    /// A label that is a button for `key`.
+    fn add_button(&mut self, label: Label, key: Key, possible: bool) {
+        self.buttons.push(Button {
+            label: self.labels.len(),
+            key,
+            possible,
+        });
+        self.labels.push(label);
+    }
+}
 
 /// Everything the HUD needs to know about the game at this moment.
 pub struct View<'a> {
@@ -102,45 +183,82 @@ pub struct View<'a> {
     pub texts: &'a Texts,
 }
 
-/// All labels for this moment.
-pub fn labels(engine: &Engine, view: &View) -> Vec<Label> {
-    let texts = view.texts;
+/// All labels and buttons for this moment.
+pub fn hud(engine: &Engine, view: &View) -> Hud {
+    let (rules, texts) = (view.rules, view.texts);
+    // "(Any Key)" buttons press the space bar.
+    let any_key = Key::Char(' ');
+    let mut hud = Hud::default();
     match view.screen {
         Screen::WelcomeBack => {
             let values = [
-                ("name", view.rules.name().into()),
-                ("chips", view.rules.chips().into()),
+                ("name", rules.name().into()),
+                ("chips", rules.chips().into()),
             ];
             let keys = vec![
-                (texts.get("key-continue"), WHITE),
-                (texts.get("key-new-game"), WHITE),
+                button(texts.get("key-continue"), any_key, true),
+                button(texts.get("key-new-game"), Key::Char('N'), true),
             ];
-            start(engine, texts, texts.with("welcome-back", &values), keys)
+            let text = texts.with("welcome-back", &values);
+            start(&mut hud, engine, texts, text, keys);
         }
         Screen::NameEntry { name } => {
             let text = format!("{}\n{name}{CURSOR}", texts.get("ask-name"));
-            let mut keys = vec![(texts.get("key-ok"), WHITE)];
+            let mut keys = vec![button(texts.get("key-ok"), Key::Enter, true)];
             if view.has_save {
-                keys.push((texts.get("key-esc-back"), WHITE));
+                keys.push(button(texts.get("key-esc-back"), Key::Escape, true));
             }
-            start(engine, texts, text, keys)
+            start(&mut hud, engine, texts, text, keys);
         }
-        Screen::Table => table(engine, view),
+        Screen::Table => table(&mut hud, engine, view),
         Screen::TableChoice => {
-            let mut labels = vec![chips(view.playback, texts)];
+            hud.add(chips(view.playback, texts));
             let question = texts.get("choose-table");
-            labels.push(label(question, MESSAGES, Anchor::Center, WHITE));
-            labels.extend(key_rows(engine, table_keys(view.rules, texts)));
-            labels
+            hud.add(label(question, MESSAGES, Anchor::Center, WHITE));
+            key_rows(&mut hud, engine, table_keys(rules, texts), Align::Center);
         }
-        Screen::Statistics => {
-            let mut labels = vec![chips(view.playback, texts)];
-            labels.extend(statistics(engine, view.rules, texts));
-            let back = vec![(texts.get("key-back"), WHITE)];
-            labels.extend(key_rows(engine, vec![back]));
-            labels
+        Screen::Statistics { .. } => {
+            hud.add(chips(view.playback, texts));
+            for column in statistics(engine, rules, texts) {
+                hud.add(column);
+            }
+            let back = vec![button(texts.get("key-back"), any_key, true)];
+            key_rows(&mut hud, engine, vec![back], Align::Center);
+        }
+        Screen::Settings => {
+            hud.add(chips(view.playback, texts));
+            let title = texts.get("settings-title");
+            hud.add(Label {
+                size: TITLE_SIZE,
+                ..label(title, MESSAGES, Anchor::Center, WHITE)
+            });
+            let keys = vec![
+                button(texts.get("key-statistics"), Key::Char('I'), true),
+                button(texts.get("key-back"), any_key, true),
+            ];
+            key_rows(&mut hud, engine, vec![keys], Align::Center);
+        }
+        Screen::QuitQuestion => {
+            hud.add(chips(view.playback, texts));
+            let mut text = texts.get("quit-question");
+            // Leaving now is like closing the window: the bet on the table is gone.
+            if matches!(
+                rules.phase(),
+                Phase::Insurance { .. } | Phase::PlayerTurn { .. }
+            ) {
+                text.push('\n');
+                text.push_str(&texts.get("quit-loses-bet"));
+            }
+            hud.add(label(text, MESSAGES, Anchor::Center, WHITE));
+            let keys = vec![
+                button(texts.get("key-main-menu"), Key::Char('M'), true),
+                button(texts.get("key-desktop"), Key::Char('D'), true),
+                button(texts.get("key-back"), any_key, true),
+            ];
+            key_rows(&mut hud, engine, vec![keys], Align::Center);
         }
     }
+    hud
 }
 
 /// The label for a problem with saving.
@@ -161,14 +279,13 @@ fn label(text: String, position: Vec2, anchor: Anchor, color: [f32; 4]) -> Label
 }
 
 /// A start screen: the title, its text below it, and its keys.
-fn start(engine: &Engine, texts: &Texts, text: String, keys: Vec<KeyLabel>) -> Vec<Label> {
-    let title = Label {
+fn start(hud: &mut Hud, engine: &Engine, texts: &Texts, text: String, keys: Vec<KeyButton>) {
+    hud.add(Label {
         size: TITLE_SIZE,
         ..label(texts.get("welcome"), TITLE, Anchor::Center, WHITE)
-    };
-    let mut labels = vec![title, label(text, MESSAGES, Anchor::Center, WHITE)];
-    labels.extend(key_rows(engine, vec![keys]));
-    labels
+    });
+    hud.add(label(text, MESSAGES, Anchor::Center, WHITE));
+    key_rows(hud, engine, vec![keys], Align::Center);
 }
 
 /// The table and the chips, top left. Results still on their way aren't counted yet.
@@ -182,34 +299,104 @@ fn chips(playback: &Playback, texts: &Texts) -> Label {
     label(text, CHIPS, Anchor::Left, WHITE)
 }
 
-/// The table: chips, totals, bets, messages, questions and keys.
-fn table(engine: &Engine, view: &View) -> Vec<Label> {
+/// The table: chips, the column at the top right, totals, bets, messages, questions and keys.
+fn table(hud: &mut Hud, engine: &Engine, view: &View) {
     let (rules, playback, texts) = (view.rules, view.playback, view.texts);
     let shown = &playback.shown;
     let chips = chips(playback, texts);
     // A win flies into the middle of the chips label.
     let total = chips.position + Vec2::new(engine.label_width(&chips) / 2.0, 0.0);
-    let mut labels = vec![chips];
-    labels.extend(dealer_total(engine, shown));
-    labels.extend(hand_labels(engine, shown, texts));
-    labels.extend(
-        playback
-            .glides
-            .iter()
-            .map(|glide| glide_label(engine, glide, total)),
-    );
+    hud.add(chips);
+    top_right(hud, engine, rules, &shown.stats, texts);
+    hud.labels.extend(dealer_total(engine, shown));
+    hud.labels.extend(hand_labels(engine, shown, texts));
+    for glide in &playback.glides {
+        hud.add(glide_label(engine, glide, total));
+    }
 
     let mut messages = shown.messages.clone();
     // The rules are already further while events are playing, so questions and keys wait.
     if !playback.is_running() {
         messages.extend(question(rules, texts));
-        labels.extend(key_rows(engine, vec![keys(rules, texts)]));
+        key_rows(hud, engine, keys(rules, texts), Align::Left);
     }
     if !messages.is_empty() {
         let text = messages.join("\n");
-        labels.push(label(text, MESSAGES, Anchor::Center, WHITE));
+        hud.add(label(text, MESSAGES, Anchor::Center, WHITE));
     }
-    labels
+}
+
+/// The column at the top right: the settings, the table choice, leaving the table, and below
+/// them the small stats box of this game (as far as the player has seen it).
+fn top_right(hud: &mut Hud, engine: &Engine, rules: &Blackjack, stats: &Stats, texts: &Texts) {
+    let phase = rules.phase();
+    let buttons = [
+        button(texts.get("key-settings"), Key::Escape, true),
+        // Tables change only between rounds; at game over the keys at the bottom decide.
+        button(
+            texts.get("key-tables"),
+            Key::Char('T'),
+            phase == Phase::Betting,
+        ),
+        button(
+            texts.get("key-leave"),
+            Key::Char('Q'),
+            phase != Phase::GameOver,
+        ),
+    ];
+    let place = Vec2::new(RIGHT_EDGE, 0.0);
+    let mut labels: Vec<Label> = buttons
+        .iter()
+        .map(|button| label(button.text.clone(), place, Anchor::Right, button.color))
+        .collect();
+    labels.push(Label {
+        size: BOX_SIZE,
+        ..label(stats_box(stats, texts), place, Anchor::Right, WHITE)
+    });
+    one_below_the_other(engine, &mut labels, CHIPS.y);
+    let stats_box = labels.pop();
+    for (label, button) in labels.into_iter().zip(buttons) {
+        // A dimmed one is no button here: its key means something else in this phase
+        // (T says "no" to insurance, Q quits at game over).
+        if button.possible {
+            hud.add_button(label, button.key, true);
+        } else {
+            hud.add(label);
+        }
+    }
+    hud.labels.extend(stats_box);
+}
+
+/// The small stats box: rounds and win rate, the biggest win and the win streak.
+fn stats_box(stats: &Stats, texts: &Texts) -> String {
+    let rounds = [
+        ("rounds", stats.rounds.into()),
+        ("rate", win_rate(stats, texts).into()),
+    ];
+    let biggest = [("chips", stats.biggest_win.into())];
+    let streak = [
+        ("streak", stats.current_streak.into()),
+        ("best", stats.longest_streak.into()),
+    ];
+    [
+        texts.with("stats-box-rounds", &rounds),
+        texts.with("stats-box-biggest", &biggest),
+        texts.with("stats-box-streak", &streak),
+    ]
+    .join("\n")
+}
+
+/// Stacks labels from the top down, `COLUMN_GAP` apart; the first one's middle is at `first`.
+fn one_below_the_other(engine: &Engine, labels: &mut [Label], first: f32) {
+    let Some(height) = labels.first().map(|label| engine.label_size(label).y) else {
+        return;
+    };
+    let mut top = first - height / 2.0;
+    for label in labels {
+        let height = engine.label_size(label).y;
+        label.position.y = top + height / 2.0;
+        top += height + COLUMN_GAP;
+    }
 }
 
 /// The dealer's total, next to the cards. Only what the player can see counts.
@@ -306,91 +493,102 @@ fn summary(rules: &Blackjack, texts: &Texts) -> String {
     texts.with("game-summary", &values)
 }
 
-/// The keys of this moment at the table; keys that aren't possible right now are dimmed.
-fn keys(rules: &Blackjack, texts: &Texts) -> Vec<KeyLabel> {
-    let key = |name: &str, possible: bool| (texts.get(name), if possible { WHITE } else { DIMMED });
+/// The buttons of this moment at the table, in rows; the ones that aren't possible right
+/// now are dimmed.
+fn keys(rules: &Blackjack, texts: &Texts) -> Vec<Vec<KeyButton>> {
+    let key =
+        |name: &str, key: char, possible: bool| button(texts.get(name), Key::Char(key), possible);
+    let no = button(texts.get("key-no"), Key::Char(' '), true);
     match rules.phase() {
+        // The bets until they lie as chips on the table; T and I are at the top right.
         Phase::Betting => {
-            let bets = table::bets(rules.table()).into_iter().enumerate();
-            let mut keys: Vec<KeyLabel> = bets
-                .map(|(index, bet)| {
-                    let values = [("key", (index + 1).into()), ("bet", bet.into())];
-                    let color = if bet <= rules.chips() { WHITE } else { DIMMED };
-                    (texts.with("key-bet", &values), color)
-                })
-                .collect();
-            keys.push(key("key-change-table", true));
-            keys.push(key("key-stats", true));
-            keys
+            let bets = table::bets(rules.table()).into_iter().zip('1'..='5');
+            let bets = bets.map(|(bet, key)| {
+                let values = [("key", key.to_string().into()), ("bet", bet.into())];
+                let text = texts.with("key-bet", &values);
+                button(text, Key::Char(key), bet <= rules.chips())
+            });
+            vec![bets.collect()]
         }
         Phase::MoveDownOffer { .. } | Phase::Insurance { .. } => {
-            vec![key("key-yes", true), key("key-no", true)]
+            vec![vec![key("key-yes", 'Y', true), no]]
         }
         Phase::PlayerTurn { .. } => vec![
-            key("key-hit", true),
-            key("key-stand", true),
-            key("key-double", rules.can_double()),
-            key("key-surrender", rules.can_surrender()),
-            key("key-split", rules.can_split()),
+            vec![
+                key("key-hit", 'H', true),
+                key("key-stand", 'S', true),
+                key("key-double", 'D', rules.can_double()),
+            ],
+            vec![
+                key("key-surrender", 'R', rules.can_surrender()),
+                key("key-split", 'P', rules.can_split()),
+            ],
         ],
-        Phase::RoundOver => vec![key("key-next-round", true)],
-        Phase::GameOver => vec![key("key-new-game", true), key("key-quit", true)],
+        Phase::RoundOver => vec![vec![key("key-next-round", ' ', true)]],
+        Phase::GameOver => vec![vec![
+            key("key-new-game", 'N', true),
+            key("key-quit", ' ', true),
+        ]],
     }
 }
 
 /// The keys of the table choice: every opened table with its bets, a few per row, the
 /// player's table in green; "Back" alone at the bottom.
-fn table_keys(rules: &Blackjack, texts: &Texts) -> Vec<Vec<KeyLabel>> {
-    let tables: Vec<KeyLabel> = (1..=rules.highest_table())
+fn table_keys(rules: &Blackjack, texts: &Texts) -> Vec<Vec<KeyButton>> {
+    let tables: Vec<KeyButton> = (1..=rules.highest_table())
         .map(|number| {
             let bets = table::bets(number);
+            let key = table::key(number);
             let values = [
-                ("key", table::key(number).to_string().into()),
+                ("key", key.to_string().into()),
                 ("smallest", bets[0].into()),
                 ("biggest", bets[4].into()),
             ];
-            let color = if number == rules.table() {
-                GREEN
-            } else {
-                WHITE
-            };
-            (texts.with("key-table", &values), color)
+            let mut button = button(texts.with("key-table", &values), Key::Char(key), true);
+            if number == rules.table() {
+                button.color = GREEN;
+            }
+            button
         })
         .collect();
-    let mut rows: Vec<Vec<KeyLabel>> = tables.chunks(TABLES_PER_ROW).map(<[_]>::to_vec).collect();
-    rows.push(vec![(texts.get("key-back"), WHITE)]);
+    let mut rows: Vec<Vec<KeyButton>> = tables.chunks(TABLES_PER_ROW).map(<[_]>::to_vec).collect();
+    rows.push(vec![button(texts.get("key-back"), Key::Char(' '), true)]);
     rows
 }
 
-/// Rows of keys at the bottom: the last row lies at the bottom edge, the ones before it
-/// above it. Each row is centered on its own.
-fn key_rows(engine: &Engine, rows: Vec<Vec<KeyLabel>>) -> Vec<Label> {
-    let mut labels = Vec::new();
+/// Rows of buttons at the bottom: the last row lies at the bottom edge, the ones before it
+/// above it. Each row is centered on its own, or starts at the left edge.
+fn key_rows(hud: &mut Hud, engine: &Engine, rows: Vec<Vec<KeyButton>>, align: Align) {
     let count = rows.len();
     for (index, row) in rows.into_iter().enumerate() {
         let y = KEYS.y - ROW_STEP * (count - 1 - index) as f32;
-        let mut keys: Vec<Label> = row
-            .into_iter()
-            .map(|(text, color)| label(text, Vec2::new(KEYS.x, y), Anchor::Left, color))
+        let mut labels: Vec<Label> = row
+            .iter()
+            .map(|key| label(key.text.clone(), Vec2::new(0.0, y), Anchor::Left, key.color))
             .collect();
-        side_by_side(engine, &mut keys, KEYS.x);
-        labels.extend(keys);
+        let start = match align {
+            Align::Center => KEYS.x - row_width(engine, &labels) / 2.0,
+            Align::Left => CHIPS.x,
+        };
+        side_by_side(engine, &mut labels, start);
+        for (label, key) in labels.into_iter().zip(row) {
+            hud.add_button(label, key.key, key.possible);
+        }
     }
-    labels
 }
 
-/// Puts labels with `Anchor::Left` side by side, the whole row centered on `middle`.
-fn side_by_side(engine: &Engine, labels: &mut [Label], middle: f32) {
-    let widths: Vec<f32> = labels
-        .iter()
-        .map(|label| engine.label_width(label))
-        .collect();
-    let gaps = KEY_GAP * labels.len().saturating_sub(1) as f32;
-    // Start half the row's width left of the middle, then go on label by label.
-    let mut x = middle - (widths.iter().sum::<f32>() + gaps) / 2.0;
-    for (label, width) in labels.iter_mut().zip(widths) {
+/// How wide a row of labels is, with the gaps between them.
+fn row_width(engine: &Engine, labels: &[Label]) -> f32 {
+    let widths: f32 = labels.iter().map(|label| engine.label_width(label)).sum();
+    widths + KEY_GAP * labels.len().saturating_sub(1) as f32
+}
+
+/// Puts labels with `Anchor::Left` side by side, the first one starting at `start`.
+fn side_by_side(engine: &Engine, labels: &mut [Label], start: f32) {
+    let mut x = start;
+    for label in labels {
         label.position.x = x;
-        x += width + KEY_GAP;
+        x += engine.label_width(label) + KEY_GAP;
     }
 }
 
@@ -413,7 +611,8 @@ fn statistics(engine: &Engine, rules: &Blackjack, texts: &Texts) -> Vec<Label> {
         .into_iter()
         .map(|text| label(text, STATISTICS, Anchor::Left, WHITE))
         .collect();
-    side_by_side(engine, &mut labels, STATISTICS.x);
+    let start = STATISTICS.x - row_width(engine, &labels) / 2.0;
+    side_by_side(engine, &mut labels, start);
     labels
 }
 
@@ -427,16 +626,20 @@ fn column(heading: String, lines: impl IntoIterator<Item = String>) -> String {
     text
 }
 
-/// The numbers of one set of statistics, in the order of `STATS_ROWS`.
-fn stats_values(stats: &Stats, texts: &Texts) -> [String; 13] {
-    let win_rate = match stats.win_rate() {
+/// The win rate as a text: "47%", or "–" before the first round.
+fn win_rate(stats: &Stats, texts: &Texts) -> String {
+    match stats.win_rate() {
         Some(percent) => texts.with("stats-percent", &[("percent", percent.into())]),
         None => texts.get("stats-none"),
-    };
+    }
+}
+
+/// The numbers of one set of statistics, in the order of `STATS_ROWS`.
+fn stats_values(stats: &Stats, texts: &Texts) -> [String; 13] {
     [
         stats.rounds.to_string(),
         format!("{}/{}/{}", stats.wins, stats.losses, stats.pushes),
-        win_rate,
+        win_rate(stats, texts),
         stats.biggest_win.to_string(),
         stats.biggest_loss.to_string(),
         stats.most_chips.to_string(),

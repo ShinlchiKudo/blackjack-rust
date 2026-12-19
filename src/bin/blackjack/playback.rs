@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 use blackjack::hand::Hand;
 use blackjack::payout::Outcome;
 use blackjack::rules::{Blackjack, Event, Phase};
+use blackjack::stats::Stats;
 use loadoutlab_engine::Texts;
 
 use crate::table_cards::{Place, TableCards};
@@ -44,6 +45,9 @@ pub struct Shown {
     pub active: Option<usize>,
     /// The messages in the middle of the table, one per line.
     pub messages: Vec<String>,
+    /// The statistics of this game as the player has seen them: the rules count a round at
+    /// once, these only once everything of it is shown.
+    pub stats: Stats,
 }
 
 /// One hand of the player on the table.
@@ -100,6 +104,7 @@ impl Playback {
                 hands: Vec::new(),
                 active: None,
                 messages: Vec::new(),
+                stats: rules.game_stats().clone(),
             },
             table_cards: TableCards::new(),
             glides: Vec::new(),
@@ -203,6 +208,7 @@ impl Playback {
         shown.chips = rules.chips();
         shown.dealer = rules.dealer().clone();
         shown.hole_hidden = rules.dealer_hole_hidden();
+        shown.stats.clone_from(rules.game_stats());
         shown.active = match rules.phase() {
             Phase::PlayerTurn { hand } => Some(hand),
             _ => None,

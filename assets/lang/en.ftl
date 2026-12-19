@@ -16,12 +16,34 @@ greeting = Welcome { $name }!
 table-and-chips = Table { $table } · { $chips } chips
 bet = Bet { $bet }
 
+## Top right at the table: the buttons and the stats box (this game)
+
+key-settings = (Esc) Settings
+key-tables = (T) Tables
+key-leave = (Q) Quit
+stats-box-rounds = { $rounds ->
+        [one] { $rounds } round
+       *[other] { $rounds } rounds
+    } · { $rate } won
+stats-box-biggest = Biggest win { $chips }
+stats-box-streak = Win streak { $streak } (best { $best })
+
+## Settings (Esc): only the statistics for now
+
+settings-title = Settings
+key-statistics = (I) Statistics
+
+## Leaving the table (Q)
+
+quit-question = Leave the table?
+quit-loses-bet = The bet of this round is lost.
+key-main-menu = (M) Main menu
+key-desktop = (D) Desktop
+
 ## Betting
 
 choose-bet = Choose your bet:
 key-bet = ({ $key }) { $bet }
-key-change-table = (T) Change table
-key-stats = (I) Stats
 wrong-bet-key = !! Press 1 to 5, T or I !!
 not-enough-chips = You don't have enough chips for this bet!
 bet-placed = You bet { $bet } chips, { $left } left.
