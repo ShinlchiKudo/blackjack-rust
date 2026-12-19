@@ -2,7 +2,7 @@
 
 A Blackjack game in Rust for one player against the dealer, with real casino rules: 6 decks, the dealer stands on every 17, Blackjack pays 3:2.
 
-> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built.
+> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: so far it shows the table and deals the first cards.
 
 ## Features
 
@@ -21,8 +21,10 @@ You need [Rust](https://www.rust-lang.org/tools/install) (stable, edition 2024).
 ```sh
 git clone https://github.com/ShinlchiKudo/blackjack-rust.git
 cd blackjack-rust
-cargo run --release
+cargo run --release --bin blackjack-console
 ```
+
+The graphic version starts with `cargo run --release`. It is still being built: so far a key from 1 to 5 places a bet and deals the first cards. Both versions share the same save.
 
 Every choice is a single key press; only your name is typed and confirmed with Enter.
 
@@ -49,10 +51,11 @@ To quit, close the window (or press Ctrl+C). The game is saved in your Documents
 
 ## How the code is built
 
-The project is one Cargo package with a library and a program:
+The project is one Cargo package with a library and two programs:
 
 - **Library `blackjack`** (`src/lib.rs`): all rules as a state machine, without any screen or keyboard code
-- **Console program** (`src/main.rs`, `src/console/`): reads keys and prints text
+- **Graphic program `blackjack`** (`src/bin/blackjack/`): shows the game on the Loadout Lab Engine
+- **Console program `blackjack-console`** (`src/bin/blackjack-console/`): reads keys and prints text
 
 A front-end talks to the rules in three steps: ask what the game is waiting for (`phase()`), send the player's choice (`apply(action)`), and show the events that come back. The console version prints them; the graphic version will turn them into animations. That way both versions share exactly the same rules.
 

@@ -7,10 +7,19 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/ShinlchiKudo/blackjack-rust"
 readme = "README.md"
 publish = false
+# Two programs: the graphic game (src/bin/blackjack) and the console version
+# (src/bin/blackjack-console). A plain `cargo run` starts the graphic game.
+default-run = "blackjack"
 
 [dependencies]
 crossterm = "0.29.0"
 dirs = "7.0.0"
+loadoutlab-engine = { git = "https://github.com/ShinlchiKudo/loadoutlab-engine", version = "0.1.0" }
 rand = "0.10.5"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+
+# Dependencies (wgpu, image and the engine) are built optimized even in debug builds,
+# so loading the card images is quick. Your own code still compiles fast.
+[profile.dev.package."*"]
+opt-level = 3

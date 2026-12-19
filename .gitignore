@@ -1,2 +1,6 @@
 /target
 CLAUDE.md
+# Only for this computer: points to the local engine folder (see .cargo/config.toml)
+.cargo/config.toml
+# Folder settings of the file manager Dolphin
+.directory
