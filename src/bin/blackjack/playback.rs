@@ -255,6 +255,10 @@ impl Playback {
             Event::TableUnlocked { table } => {
                 let text = texts.with("table-unlocked", &[("table", table.into())]);
                 shown.messages.push(text);
+                // The hint comes once, after the last table that opened.
+                if !matches!(self.waiting.front(), Some(Event::TableUnlocked { .. })) {
+                    shown.messages.push(texts.get("press-t"));
+                }
             }
             Event::MovedToTable { table } => {
                 shown.table = table;

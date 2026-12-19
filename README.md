@@ -2,7 +2,7 @@
 
 A Blackjack game in Rust for one player against the dealer, with real casino rules: 6 decks, the dealer stands on every 17, Blackjack pays 3:2.
 
-> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: it already plays whole rounds; the start screen, the table choice and the statistics come next.
+> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: it plays the whole game with text on the screen; moving cards, the mouse and the bets as chips on the table come next.
 
 ## Features
 
@@ -24,7 +24,7 @@ cd blackjack-rust
 cargo run --release --bin blackjack-console
 ```
 
-The graphic version starts with `cargo run --release`. It plays whole rounds with the same keys, and any key skips ahead while the dealer draws. The name entry, the table choice (T) and the statistics (I) are still missing there. Both versions share the same save, so you can switch between them.
+The graphic version starts with `cargo run --release`. It plays the same game with the same keys, and any key skips ahead while the dealer draws. Both versions share the same save, so you can switch between them.
 
 Every choice is a single key press; only your name is typed and confirmed with Enter.
 
@@ -41,6 +41,7 @@ Every choice is a single key press; only your name is typed and confirmed with E
 | P | Split |
 | Y | Yes (insurance, moving to a smaller table); any other key says no |
 | N | New game (at the start and at game over) |
+| Esc | Graphic version, in the name entry: back to your saved game |
 
 To quit, close the window (or press Ctrl+C). The game is saved in your Documents folder:
 
@@ -74,9 +75,9 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 
 | File | What it does |
 | --- | --- |
-| `main.rs` | Turns keys into actions, saves, and puts the cards on the table |
+| `main.rs` | The screens (start, name entry, table, table choice, statistics); turns keys into actions, saves, and puts the cards on the table |
 | `playback.rs` | Shows the events one after the other, with short pauses |
-| `hud.rs` | Which texts are on the screen, and where |
+| `hud.rs` | Which texts are on each screen, and where |
 | `layout.rs` | Where the cards, the shoe and the discard pile lie |
 | `cards.rs` | Loads the card images |
 
@@ -94,7 +95,7 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 
 ## What's next
 
-- The rest of the graphic version: start screen, table choice and statistics, then moving cards, 3D chips, the mouse and German
+- The rest of the graphic version: moving cards; the mouse as the main way to play, with the bets as chips on the table; a main menu; settings with German; the final look of the table
 - Testing on Windows
 - More card games on the same engine, starting with Solitaire
 
@@ -112,6 +113,13 @@ The card images in `assets/cards/` are not covered by this license: all rights r
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### 2026-12-19: Start, table choice and statistics in the graphic version
+
+- The graphic version starts like the console version: "Welcome back" with your save (N starts a new game), or the name entry (up to 16 characters, Enter confirms; Esc goes back to your save)
+- T in the bet menu shows the opened tables in rows of five, your table in green; a table's key sits down there
+- I in the bet menu shows the statistics of this game and of all games side by side
+- "(T) Change table" and "(I) Stats" join the bets in the row of keys; "Press T to change tables." follows a new table
 
 ### 2026-12-19: Whole rounds in the graphic version
 

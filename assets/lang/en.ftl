@@ -1,6 +1,16 @@
 # All texts of the graphic version in English (Fluent, see https://projectfluent.org).
 # The name on the left is what the code asks for; the game fills in the values in { }.
 
+## Start
+
+welcome = Welcome to the Casino
+welcome-back = Welcome back { $name }! You have { $chips } chips.
+key-continue = (Any Key) Continue
+ask-name = What's your name?
+key-ok = (Enter) OK
+key-esc-back = (Esc) Back
+greeting = Welcome { $name }!
+
 ## Always on the screen
 
 table-and-chips = Table { $table } · { $chips } chips
@@ -10,7 +20,9 @@ bet = Bet { $bet }
 
 choose-bet = Choose your bet:
 key-bet = ({ $key }) { $bet }
-wrong-bet-key = !! Press 1 to 5 !!
+key-change-table = (T) Change table
+key-stats = (I) Stats
+wrong-bet-key = !! Press 1 to 5, T or I !!
 not-enough-chips = You don't have enough chips for this bet!
 bet-placed = You bet { $bet } chips, { $left } left.
 last-chance = Last chance! You go all-in with { $bet } chips.
@@ -18,9 +30,14 @@ reshuffled = Cut card reached, shuffling the shoe…
 
 ## Tables
 
+choose-table = Choose a table:
+key-table = ({ $key }) { $smallest }–{ $biggest }
+key-back = (Any Key) Back
+table-not-open = Table { $table } isn't open yet.
 move-down = You can't pay the smallest bet here. Move to table { $table }?
 moved-to-table = You move to table { $table }.
 table-unlocked = New table unlocked: Table { $table }!
+press-t = Press T to change tables.
 
 ## Insurance
 
@@ -75,6 +92,28 @@ game-summary = This game: { $rounds ->
     } · { $won }% won · biggest win { $biggest } · most chips { $most } · longest win streak { $streak }
 key-new-game = (N) New game
 key-quit = (Any Key) Quit
+
+## Statistics (key I): three columns, one row per number
+
+stats-title = Statistics
+stats-this-game = This game
+stats-all-time = All time
+stats-rounds = Rounds played
+stats-won-lost-push = Won / lost / push
+stats-win-rate = Win rate
+stats-biggest-win = Biggest win
+stats-biggest-loss = Biggest loss
+stats-most-chips = Most chips
+stats-longest-streak = Longest win streak
+stats-blackjacks = Blackjacks
+stats-doubles = Doubles (won)
+stats-splits = Splits
+stats-surrenders = Surrenders
+stats-insurances = Insurances
+stats-highest-table = Highest table
+stats-percent = { $percent }%
+# The win rate before the first round.
+stats-none = –
 
 ## Saving
 
