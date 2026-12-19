@@ -2,7 +2,7 @@
 
 A Blackjack game in Rust for one player against the dealer, with real casino rules: 6 decks, the dealer stands on every 17, Blackjack pays 3:2.
 
-> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: so far it shows the table and deals the first cards.
+> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: it already plays whole rounds; the start screen, the table choice and the statistics come next.
 
 ## Features
 
@@ -24,7 +24,7 @@ cd blackjack-rust
 cargo run --release --bin blackjack-console
 ```
 
-The graphic version starts with `cargo run --release`. It is still being built: so far a key from 1 to 5 places a bet and deals the first cards. Both versions share the same save.
+The graphic version starts with `cargo run --release`. It plays whole rounds with the same keys, and any key skips ahead while the dealer draws. The name entry, the table choice (T) and the statistics (I) are still missing there. Both versions share the same save, so you can switch between them.
 
 Every choice is a single key press; only your name is typed and confirmed with Enter.
 
@@ -57,7 +57,7 @@ The project is one Cargo package with a library and two programs:
 - **Graphic program `blackjack`** (`src/bin/blackjack/`): shows the game on the Loadout Lab Engine
 - **Console program `blackjack-console`** (`src/bin/blackjack-console/`): reads keys and prints text
 
-A front-end talks to the rules in three steps: ask what the game is waiting for (`phase()`), send the player's choice (`apply(action)`), and show the events that come back. The console version prints them; the graphic version will turn them into animations. That way both versions share exactly the same rules.
+A front-end talks to the rules in three steps: ask what the game is waiting for (`phase()`), send the player's choice (`apply(action)`), and show the events that come back. The console version prints them; the graphic version shows them on the table, one after the other. That way both versions share exactly the same rules.
 
 | Module | What it does |
 | --- | --- |
@@ -69,6 +69,18 @@ A front-end talks to the rules in three steps: ask what the game is waiting for 
 | `rules.rs` | The whole game: phases, actions and events |
 | `save.rs` | Saving and loading as JSON |
 | `stats.rs` | The statistics |
+
+The graphic program has a few files of its own in `src/bin/blackjack/`:
+
+| File | What it does |
+| --- | --- |
+| `main.rs` | Turns keys into actions, saves, and puts the cards on the table |
+| `playback.rs` | Shows the events one after the other, with short pauses |
+| `hud.rs` | Which texts are on the screen, and where |
+| `layout.rs` | Where the cards, the shoe and the discard pile lie |
+| `cards.rs` | Loads the card images |
+
+Its texts are in a language file, `assets/lang/en.ftl`.
 
 Tests: 63 unit tests, among them whole rounds with fixed cards (soft 17, split Aces, resplit, insurance, tables, game over).
 
@@ -82,7 +94,7 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 
 ## What's next
 
-- The graphic 2.5D version on the Loadout Lab Engine, with keyboard and mouse, in English and German
+- The rest of the graphic version: start screen, table choice and statistics, then moving cards, 3D chips, the mouse and German
 - Testing on Windows
 - More card games on the same engine, starting with Solitaire
 
@@ -98,3 +110,13 @@ at your option.
 The card images in `assets/cards/` are not covered by this license: all rights reserved. The font and the textures keep their own licenses; see [`assets/CREDITS.md`](assets/CREDITS.md).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+
+## Changelog
+
+### 2026-12-19: Whole rounds in the graphic version
+
+- The graphic version plays whole rounds: hit, stand, double, surrender, split, insurance, "Last chance" and game over
+- Chips, bets, totals and messages are on the screen; keys that aren't possible right now are dimmed
+- The dealer draws card by card, and any key skips ahead
+- The game saves after every action, in the same save as the console version
+- All texts of the graphic version come from a language file (`assets/lang/en.ftl`)

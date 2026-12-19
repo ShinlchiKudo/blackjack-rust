@@ -19,15 +19,18 @@ const ABOVE_TABLE: f32 = 0.0005;
 /// The middle of the dealer's first card.
 const DEALER_CARDS: Vec3 = Vec3::new(-0.011, ABOVE_TABLE, -0.16);
 
-/// The middle of the player's first card.
-const PLAYER_CARDS: Vec3 = Vec3::new(-0.011, ABOVE_TABLE, 0.14);
+/// The middle of the player's first card. In front of it there is room for the bet and the keys.
+const PLAYER_CARDS: Vec3 = Vec3::new(-0.011, ABOVE_TABLE, 0.1);
 
 /// From one card of a hand to the next: a bit to the right, away from the player and higher.
 /// So each card lies on the one before and leaves its corner with the value visible.
 const CARD_STEP: Vec3 = Vec3::new(0.022, 0.0005, -0.012);
 
-/// From one player hand to the next after a split.
-const HAND_STEP: Vec3 = Vec3::new(0.12, 0.0, 0.0);
+/// From one player hand to the next after a split, if there is enough room.
+const HAND_STEP: f32 = 0.22;
+
+/// How much of the table's width all hands together may use.
+const ALL_HANDS: f32 = 0.6;
 
 /// Where the shoe stands: on the right, near the dealer.
 const SHOE: Vec3 = Vec3::new(0.34, 0.0, -0.22);
@@ -39,13 +42,29 @@ const DISCARD_PILE: Vec3 = Vec3::new(-0.34, 0.0, -0.22);
 const DISCARD_PILE_HEIGHT: f32 = 0.012;
 
 /// The place of the dealer's card number `index` (counted from 0).
-pub fn dealer_card(index: usize) -> Mat4 {
-    Mat4::from_translation(DEALER_CARDS + CARD_STEP * index as f32)
+pub fn dealer_card(index: usize) -> Vec3 {
+    DEALER_CARDS + CARD_STEP * index as f32
 }
 
-/// The place of card number `index` in the player's hand number `hand` (both counted from 0).
-pub fn player_card(hand: usize, index: usize) -> Mat4 {
-    Mat4::from_translation(PLAYER_CARDS + HAND_STEP * hand as f32 + CARD_STEP * index as f32)
+/// The place of card number `index` in hand number `hand` (both counted from 0), when the
+/// player has `hands` hands. All hands together lie centered in front of the player.
+pub fn player_card(hands: usize, hand: usize, index: usize) -> Vec3 {
+    // With 3 or 4 hands they move closer together.
+    let step = HAND_STEP.min(ALL_HANDS / hands as f32);
+    // For 3 hands this is -1, 0 and 1: one left, one in the middle, one right.
+    let from_middle = hand as f32 - (hands - 1) as f32 / 2.0;
+    PLAYER_CARDS + Vec3::X * step * from_middle + CARD_STEP * index as f32
+}
+
+/// The middle of a card's right edge: the hand's total stands there.
+pub fn beside(card: Vec3) -> Vec3 {
+    card + Vec3::new(cards::WIDTH / 2.0, 0.0, 0.0)
+}
+
+/// In front of a hand, on the side of the player: the bet stands there. `first_card` is the
+/// place of its first card; half a step to the right is the middle of the first two.
+pub fn in_front(first_card: Vec3) -> Vec3 {
+    first_card + Vec3::new(CARD_STEP.x / 2.0, 0.0, cards::LENGTH / 2.0)
 }
 
 /// The things that never move: the table top, the shoe and the discard pile.

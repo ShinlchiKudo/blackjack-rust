@@ -1,0 +1,81 @@
+# All texts of the graphic version in English (Fluent, see https://projectfluent.org).
+# The name on the left is what the code asks for; the game fills in the values in { }.
+
+## Always on the screen
+
+table-and-chips = Table { $table } · { $chips } chips
+bet = Bet { $bet }
+
+## Betting
+
+choose-bet = Choose your bet:
+key-bet = ({ $key }) { $bet }
+wrong-bet-key = !! Press 1 to 5 !!
+not-enough-chips = You don't have enough chips for this bet!
+bet-placed = You bet { $bet } chips, { $left } left.
+last-chance = Last chance! You go all-in with { $bet } chips.
+reshuffled = Cut card reached, shuffling the shoe…
+
+## Tables
+
+move-down = You can't pay the smallest bet here. Move to table { $table }?
+moved-to-table = You move to table { $table }.
+table-unlocked = New table unlocked: Table { $table }!
+
+## Insurance
+
+insurance = Dealer shows an Ace. Insurance for { $cost } chips?
+insurance-not-affordable = Dealer shows an Ace. Not enough chips for insurance.
+insurance-taken = You take insurance for { $cost } chips, { $left } left.
+insurance-won = Insurance pays { $chips } chips!
+insurance-lost = No Blackjack. You lose your insurance ({ $cost } chips).
+
+## Yes or no
+
+key-yes = (Y) Yes
+key-no = (Any Key) No
+
+## The turn
+
+key-hit = (H) Hit
+key-stand = (S) Stand
+key-double = (D) Double
+key-surrender = (R) Surrender
+key-split = (P) Split
+wrong-turn-key = !! Press H, S, D, R or P !!
+cant-double = You can't double now!
+cant-surrender = You can't surrender now!
+cant-split = You can't split now!
+bust = Bust!
+twenty-one = 21! Stand
+doubled = Double! Your bet is now { $bet }.
+split = Split! { $left } chips left.
+split-aces = Split Aces get one card each and stand.
+next-hand = Now playing hand { $hand }
+dealer-bust = Dealer bust!
+
+## Results
+
+win = You win { $chips } chips.
+lose = You lose { $chips } chips.
+push = Push!
+surrendered = You surrender and get { $chips } chips back.
+blackjack-win = BlackJack! You win { $chips } chips!
+blackjack-lose = Dealer has Blackjack! You lose { $chips } chips.
+blackjack-push = Push! Both have Blackjack!
+key-next-round = (Any Key) Next round
+
+## Game over
+
+game-over = You're out of chips. Game over!
+# After "->" Fluent picks the line that fits the number: "1 round", but "42 rounds".
+game-summary = This game: { $rounds ->
+        [one] { $rounds } round
+       *[other] { $rounds } rounds
+    } · { $won }% won · biggest win { $biggest } · most chips { $most } · longest win streak { $streak }
+key-new-game = (N) New game
+key-quit = (Any Key) Quit
+
+## Saving
+
+save-failed = Could not save the game: { $error }
