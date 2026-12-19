@@ -3,6 +3,9 @@
 //! The rules work out a whole step at once: right after "Stand" the dealer has already drawn
 //! and the chips are already paid. The player should see that card by card. So playback keeps
 //! its own picture of the table (`Shown`) and lets it catch up with the rules event by event.
+//!
+//! Every event comes in two steps: first its cards move (`TableCards`), and once they lie
+//! still the texts change. So a total or "Bust!" appears when the card has landed.
 
 use std::collections::VecDeque;
 
@@ -11,8 +14,19 @@ use blackjack::payout::Outcome;
 use blackjack::rules::{Blackjack, Event, Phase};
 use loadoutlab_engine::Texts;
 
-/// The pause after something the player should see before it goes on, in seconds.
+use crate::table_cards::{Place, TableCards};
+
+/// How fast everything moves: 1 is normal speed. The speed setting will change it.
+const SPEED: f32 = 1.0;
+
+/// The pause after a message the player should read before it goes on, in seconds.
 const PAUSE: f32 = 0.7;
+
+/// The pause after a card has landed; the movement itself is most of the wait.
+const CARD_PAUSE: f32 = 0.2;
+
+/// Seconds for a result number to glide out of its bet.
+const GLIDE: f32 = 0.8;
 
 /// The table as the player sees it at this moment.
 pub struct Shown {
@@ -42,12 +56,34 @@ pub struct ShownHand {
     pub result: Option<String>,
 }
 
+/// A hand's result on its way: a win flies up into the total, a loss sinks and fades.
+pub struct Glide {
+    /// What it says, for example "+100" or "−100".
+    pub text: String,
+    /// True for a win, false for a loss.
+    pub win: bool,
+    /// The hand it comes from, counted from 0.
+    pub hand: usize,
+    /// How many hands there are, to know where that hand lies.
+    pub hands: usize,
+    /// What the total gets once the number has arrived: the chips that come back.
+    payout: u32,
+    /// How far it is: 0 at the start, 1 at the end.
+    pub progress: f32,
+}
+
 /// Plays the events of the rules at a speed the player can follow.
 pub struct Playback {
     /// What is on the table right now.
     pub shown: Shown,
+    /// The cards as they lie and move.
+    pub table_cards: TableCards,
+    /// The result numbers on their way.
+    pub glides: Vec<Glide>,
     /// The events the player hasn't seen yet.
     waiting: VecDeque<Event>,
+    /// The event whose cards are moving; its texts follow once they lie still.
+    moving: Option<Event>,
     /// Seconds until the next event.
     pause: f32,
 }
@@ -65,16 +101,30 @@ impl Playback {
                 active: None,
                 messages: Vec::new(),
             },
+            table_cards: TableCards::new(),
+            glides: Vec::new(),
             waiting: VecDeque::new(),
+            moving: None,
             pause: 0.0,
         };
         playback.catch_up(rules);
         playback
     }
 
-    /// True while there is still something to show. The rules are further than the table then.
+    /// True while there is still something to show: events, moving cards or result numbers.
+    /// The rules are further than the table then.
     pub fn is_running(&self) -> bool {
         !self.waiting.is_empty()
+            || self.moving.is_some()
+            || self.table_cards.is_moving()
+            || !self.glides.is_empty()
+    }
+
+    /// The chips as the player sees them: without the results that are still on their way,
+    /// so the total jumps when a number arrives.
+    pub fn shown_chips(&self) -> u32 {
+        let in_flight: u32 = self.glides.iter().map(|glide| glide.payout).sum();
+        self.shown.chips.saturating_sub(in_flight)
     }
 
     /// Takes the events of a new action. The messages of the last one disappear.
@@ -84,27 +134,53 @@ impl Playback {
         self.pause = 0.0;
     }
 
-    /// Lets time pass: shows the next events when their moment has come.
+    /// Lets time pass: moves the cards and the numbers, and shows the next events when their
+    /// moment has come.
     pub fn update(&mut self, seconds: f32, rules: &Blackjack, texts: &Texts) {
-        self.pause = (self.pause - seconds).max(0.0);
-        while self.pause == 0.0
-            && let Some(event) = self.waiting.pop_front()
-        {
-            self.pause = pause_after(&event);
-            self.show(event, rules, texts);
+        let seconds = seconds * SPEED;
+        self.table_cards.update(seconds);
+        for glide in &mut self.glides {
+            glide.progress += seconds / GLIDE;
         }
-        if self.waiting.is_empty() {
+        self.glides.retain(|glide| glide.progress < 1.0);
+        self.pause = (self.pause - seconds).max(0.0);
+        while self.pause == 0.0 && !self.table_cards.is_moving() {
+            // The cards of the event have landed: now its texts.
+            if let Some(event) = self.moving.take() {
+                self.pause = pause_after(&event);
+                self.show(event, rules, texts);
+                continue;
+            }
+            let Some(event) = self.waiting.pop_front() else {
+                break;
+            };
+            self.move_cards(&event, rules);
+            self.moving = Some(event);
+        }
+        if !self.is_running() {
             self.catch_up(rules);
         }
     }
 
-    /// Shows everything that is left at once.
+    /// Shows everything that is left at once: the cards jump to their places, the numbers
+    /// arrive, all texts are there.
     pub fn finish(&mut self, rules: &Blackjack, texts: &Texts) {
-        while let Some(event) = self.waiting.pop_front() {
-            self.show(event, rules, texts);
+        loop {
+            self.table_cards.finish();
+            if let Some(event) = self.moving.take() {
+                self.show(event, rules, texts);
+            }
+            let Some(event) = self.waiting.pop_front() else {
+                break;
+            };
+            self.move_cards(&event, rules);
+            self.moving = Some(event);
         }
+        self.glides.clear();
         self.pause = 0.0;
         self.catch_up(rules);
+        // If that collected the cards, they are on the pile at once, too.
+        self.table_cards.finish();
     }
 
     /// Shows one message in place of the ones before.
@@ -115,6 +191,13 @@ impl Playback {
     /// Everything is shown: takes over exactly what the rules say now. That also clears the
     /// table for the next round, which has no event of its own.
     fn catch_up(&mut self, rules: &Blackjack) {
+        // After NextRound or NewGame the rules hold no cards anymore: they go to the pile.
+        if rules.hands().is_empty()
+            && rules.dealer().cards().is_empty()
+            && self.table_cards.lie_on_table()
+        {
+            self.table_cards.collect();
+        }
         let shown = &mut self.shown;
         shown.table = rules.table();
         shown.chips = rules.chips();
@@ -133,6 +216,61 @@ impl Playback {
                 result: results.get(index).cloned().flatten(),
             });
         }
+    }
+
+    /// Starts the cards of one event moving; its texts follow once they lie still.
+    fn move_cards(&mut self, event: &Event, rules: &Blackjack) {
+        let cards = &mut self.table_cards;
+        match event {
+            Event::Dealt { player, .. } => {
+                // The dealer draws only later, so these are exactly the two dealt cards.
+                let dealer = rules.dealer().cards();
+                let player = player.cards();
+                let first = Place::Player { hand: 0, index: 0 };
+                let second = Place::Player { hand: 0, index: 1 };
+                // As in a casino: player, dealer, player, and the dealer's hole card face down.
+                cards.deal(player[0], first, true, false);
+                cards.deal(dealer[0], Place::Dealer(0), true, false);
+                cards.deal(player[1], second, true, false);
+                cards.deal(dealer[1], Place::Dealer(1), false, false);
+            }
+            Event::Hit { hand, hands } => deal_last(cards, *hand, hands, false),
+            // The card of a double lies across the hand.
+            Event::Doubled { hand, hands, .. } => deal_last(cards, *hand, hands, true),
+            Event::Split { hand, hands, .. } => {
+                cards.split(*hand, hands.len());
+                // Then each of the two hands gets its second card.
+                for hand in [*hand, *hand + 1] {
+                    let place = Place::Player { hand, index: 1 };
+                    cards.deal(hands[hand].cards()[1], place, true, false);
+                }
+            }
+            Event::DealerReveals { .. } | Event::BlackjackSettled { .. } => {
+                cards.flip(Place::Dealer(1));
+            }
+            Event::DealerDraws { dealer } => {
+                let index = dealer.cards().len() - 1;
+                cards.deal(dealer.cards()[index], Place::Dealer(index), true, false);
+            }
+            _ => {}
+        }
+    }
+
+    /// Starts a hand's result number on its way; a push sends none.
+    fn glide(&mut self, hand: usize, hands: usize, bet: u32, payout: u32, texts: &Texts) {
+        let (name, chips) = match payout.cmp(&bet) {
+            std::cmp::Ordering::Greater => ("gain", payout - bet),
+            std::cmp::Ordering::Less => ("loss", bet - payout),
+            std::cmp::Ordering::Equal => return,
+        };
+        self.glides.push(Glide {
+            text: texts.with(name, &[("chips", chips.into())]),
+            win: payout > bet,
+            hand,
+            hands,
+            payout,
+            progress: 0.0,
+        });
     }
 
     /// Changes the table the way one event says.
@@ -185,7 +323,8 @@ impl Playback {
                 dealer,
             } => {
                 shown.reveal(dealer);
-                shown.messages.push(match outcome {
+                self.glide(0, 1, bet, payout, texts);
+                self.shown.messages.push(match outcome {
                     Outcome::Push => texts.get("blackjack-push"),
                     Outcome::Blackjack => {
                         texts.with("blackjack-win", &[("chips", (payout - bet).into())])
@@ -243,6 +382,8 @@ impl Playback {
                 payout,
             } => {
                 let result = result_text(outcome, bet, payout, texts);
+                self.glide(hand, of, bet, payout, texts);
+                let shown = &mut self.shown;
                 // One hand: the result stands in the middle. Several: each has its own.
                 if of == 1 {
                     shown.messages.push(result);
@@ -285,12 +426,20 @@ impl Shown {
     }
 }
 
+/// Deals the newest card of hand `hand` (after a hit or a double).
+fn deal_last(cards: &mut TableCards, hand: usize, hands: &[Hand], sideways: bool) {
+    let held = hands[hand].cards();
+    let index = held.len() - 1;
+    cards.deal(held[index], Place::Player { hand, index }, true, sideways);
+}
+
 /// The pause after an event, in seconds.
 fn pause_after(event: &Event) -> f32 {
     match event {
-        // Something to look at or to read.
-        Event::Dealt { .. }
-        | Event::InsuranceNotAffordable
+        // A card has landed; its movement was most of the wait.
+        Event::Dealt { .. } | Event::DealerReveals { .. } | Event::DealerDraws { .. } => CARD_PAUSE,
+        // Something to read.
+        Event::InsuranceNotAffordable
         | Event::InsuranceTaken { .. }
         | Event::InsuranceWon { .. }
         | Event::InsuranceLost { .. }
@@ -298,8 +447,6 @@ fn pause_after(event: &Event) -> f32 {
         | Event::TwentyOne { .. }
         | Event::Doubled { .. }
         | Event::Split { .. }
-        | Event::DealerReveals { .. }
-        | Event::DealerDraws { .. }
         | Event::DealerBust => PAUSE,
         // The rest belongs together with the event that follows.
         _ => 0.0,

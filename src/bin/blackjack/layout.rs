@@ -41,6 +41,26 @@ const DISCARD_PILE: Vec3 = Vec3::new(-0.34, 0.0, -0.22);
 /// How high the discard pile is (about 40 cards).
 const DISCARD_PILE_HEIGHT: f32 = 0.012;
 
+/// How much higher a card is in the middle of its way from the shoe, in meters, so it passes
+/// above the cards already lying on the table.
+pub const SLIDE_LIFT: f32 = 0.01;
+
+/// Where a new card starts: inside the shoe, just above the felt, so it seems to slide out
+/// from under it.
+pub fn shoe_start() -> Vec3 {
+    SHOE + Vec3::new(0.0, 0.001, 0.0)
+}
+
+/// Where collected cards go: just above the top card of the discard pile.
+pub fn discard_top() -> Vec3 {
+    pile_top() + Vec3::new(0.0, ABOVE_TABLE, 0.0)
+}
+
+/// The top card of the discard pile, lying on the pile.
+fn pile_top() -> Vec3 {
+    DISCARD_PILE + Vec3::new(0.0, DISCARD_PILE_HEIGHT + ABOVE_TABLE, 0.0)
+}
+
 /// The place of the dealer's card number `index` (counted from 0).
 pub fn dealer_card(index: usize) -> Vec3 {
     DEALER_CARDS + CARD_STEP * index as f32
@@ -81,7 +101,6 @@ pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
         pile_color,
     );
     // The top card of the discard pile lies on the pile and shows its back.
-    let pile_top = DISCARD_PILE + Vec3::new(0.0, DISCARD_PILE_HEIGHT + ABOVE_TABLE, 0.0);
     vec![
         Object {
             mesh: table,
@@ -98,6 +117,6 @@ pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
             texture: white,
             transform: Mat4::from_translation(DISCARD_PILE),
         },
-        cards.back(Mat4::from_translation(pile_top)),
+        cards.back(Mat4::from_translation(pile_top())),
     ]
 }

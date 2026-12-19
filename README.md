@@ -2,7 +2,7 @@
 
 A Blackjack game in Rust for one player against the dealer, with real casino rules: 6 decks, the dealer stands on every 17, Blackjack pays 3:2.
 
-> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: it plays the whole game with text on the screen; moving cards, the mouse and the bets as chips on the table come next.
+> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: it plays the whole game: the cards slide out of the shoe and turn over, the texts stand on the screen; the mouse and the bets as chips on the table come next.
 
 ## Features
 
@@ -24,7 +24,7 @@ cd blackjack-rust
 cargo run --release --bin blackjack-console
 ```
 
-The graphic version starts with `cargo run --release`. It plays the same game with the same keys, and any key skips ahead while the dealer draws. Both versions share the same save, so you can switch between them.
+The graphic version starts with `cargo run --release`. It plays the same game with the same keys: the cards slide out of the shoe and turn over at their places, and at the end of a round each hand's result glides out of its bet (a win into your chips, a loss down). Any key skips ahead while things move. Both versions share the same save, so you can switch between them.
 
 Every choice is a single key press; only your name is typed and confirmed with Enter.
 
@@ -76,7 +76,8 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | File | What it does |
 | --- | --- |
 | `main.rs` | The screens (start, name entry, table, table choice, statistics); turns keys into actions, saves, and puts the cards on the table |
-| `playback.rs` | Shows the events one after the other, with short pauses |
+| `playback.rs` | Shows the events one after the other: first their cards move, then their texts; the result numbers |
+| `table_cards.rs` | Every card on the table: where it lies and how it moves there (dealt, turned over, split, collected) |
 | `hud.rs` | Which texts are on each screen, and where |
 | `layout.rs` | Where the cards, the shoe and the discard pile lie |
 | `cards.rs` | Loads the card images |
@@ -95,7 +96,7 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 
 ## What's next
 
-- The rest of the graphic version: moving cards; the mouse as the main way to play, with the bets as chips on the table; a main menu; settings with German; the final look of the table
+- The rest of the graphic version: the mouse as the main way to play, with the bets as chips on the table; a main menu; settings with German; the final look of the table
 - Testing on Windows
 - More card games on the same engine, starting with Solitaire
 
@@ -113,6 +114,14 @@ The card images in `assets/cards/` are not covered by this license: all rights r
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### 2026-12-19: Moving cards in the graphic version
+
+- The cards slide out of the shoe face down and turn face up at their places; the dealer's second card turns over at the reveal
+- The card of a double lies sideways; after a split the hands move apart before each gets its card
+- When the next round starts, all cards slide to the discard pile
+- Each hand's result glides out of its bet: "+100" in green into your chips (the total grows when it arrives), "−100" in red down
+- Any key finishes all movements at once
 
 ### 2026-12-19: Start, table choice and statistics in the graphic version
 

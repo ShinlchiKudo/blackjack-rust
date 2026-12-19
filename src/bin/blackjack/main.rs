@@ -5,10 +5,10 @@ mod cards;
 mod hud;
 mod layout;
 mod playback;
+mod table_cards;
 
 use blackjack::rules::{Action, ActionError, Blackjack, Phase};
 use blackjack::{save, table};
-use loadoutlab_engine::glam::Mat4;
 use loadoutlab_engine::{Engine, Game, Key, Object, Texts};
 
 use cards::Cards;
@@ -291,25 +291,9 @@ impl BlackjackGame {
     fn show(&self, engine: &mut Engine) {
         engine.objects.clear();
         engine.objects.extend_from_slice(&self.furniture);
-        let shown = &self.playback.shown;
-        // The dealer's cards; while the hole card is hidden, the second one lies face down.
-        for (index, card) in shown.dealer.cards().iter().enumerate() {
-            let face_up = !(index == 1 && shown.hole_hidden);
-            let place = Mat4::from_translation(layout::dealer_card(index));
-            engine
-                .objects
-                .extend(self.cards.objects(*card, place, face_up));
-        }
-        // The player's cards, hand by hand (there are more hands after a split).
-        for (hand, shown_hand) in shown.hands.iter().enumerate() {
-            for (index, card) in shown_hand.hand.cards().iter().enumerate() {
-                let place = layout::player_card(shown.hands.len(), hand, index);
-                let place = Mat4::from_translation(place);
-                engine
-                    .objects
-                    .extend(self.cards.objects(*card, place, true));
-            }
-        }
+        // Every card where it is right now, on its place or on its way.
+        let cards = self.playback.table_cards.objects(&self.cards);
+        engine.objects.extend(cards);
         let view = hud::View {
             screen: &self.screen,
             has_save: self.has_save,

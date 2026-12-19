@@ -41,10 +41,9 @@ impl Cards {
         Cards { mesh, faces, back }
     }
 
-    /// The two objects of one card at `place`: the face on top and the back below.
-    /// A card lying face down is simply turned over.
-    pub fn objects(&self, card: Card, place: Mat4, face_up: bool) -> [Object; 2] {
-        let transform = if face_up { place } else { turned_over(place) };
+    /// The two objects of one card in the pose `transform`: the face and the back. Without a
+    /// turn the card lies face up; a card face down is turned over (half a turn around z).
+    pub fn objects(&self, card: Card, transform: Mat4) -> [Object; 2] {
         let face = Object {
             mesh: self.mesh,
             texture: self.face(card),

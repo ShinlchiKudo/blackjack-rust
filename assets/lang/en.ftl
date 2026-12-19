@@ -73,6 +73,9 @@ dealer-bust = Dealer bust!
 
 ## Results
 
+# The number that glides out of the bet: a win flies into the total, a loss sinks.
+gain = +{ $chips }
+loss = −{ $chips }
 win = You win { $chips } chips.
 lose = You lose { $chips } chips.
 push = Push!

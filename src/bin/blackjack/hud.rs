@@ -7,11 +7,11 @@ use blackjack::rules::{Blackjack, Phase};
 use blackjack::stats::Stats;
 use blackjack::table;
 use loadoutlab_engine::glam::{Vec2, Vec3};
-use loadoutlab_engine::{Anchor, Engine, Label, Texts};
+use loadoutlab_engine::{Anchor, Engine, Label, Texts, ease_in_out};
 
 use crate::Screen;
 use crate::layout;
-use crate::playback::{Playback, Shown};
+use crate::playback::{Glide, Playback, Shown};
 
 /// The size of the letters.
 const TEXT_SIZE: f32 = 36.0; // Größe aller Texte
@@ -43,6 +43,12 @@ const ROW_STEP: f32 = 70.0;
 /// The space between two keys, and between the columns of the statistics.
 const KEY_GAP: f32 = 16.0;
 
+/// How far a lost result sinks before it has faded away.
+const SINK: f32 = 120.0;
+
+/// Below the middle of a hand's first two cards: there its bet stands.
+const BELOW_CARDS: f32 = 42.0;
+
 /// How many tables stand in one row of the table choice.
 const TABLES_PER_ROW: usize = 5;
 
@@ -55,6 +61,8 @@ const CURSOR: char = '|';
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// The hand that is being played after a split, and the table the player sits at.
 const GREEN: [f32; 4] = [0.15, 1.0, 0.3, 1.0]; // Farbe für aktive Hand
+/// A lost result on its way down.
+const RED: [f32; 4] = [1.0, 0.25, 0.2, 1.0];
 /// What can't be used now: keys that aren't possible, hands that aren't being played.
 const DIMMED: [f32; 4] = [1.0, 1.0, 1.0, 0.25];
 /// The plate behind every text.
@@ -119,14 +127,14 @@ pub fn labels(engine: &Engine, view: &View) -> Vec<Label> {
         }
         Screen::Table => table(engine, view),
         Screen::TableChoice => {
-            let mut labels = vec![chips(&view.playback.shown, texts)];
+            let mut labels = vec![chips(view.playback, texts)];
             let question = texts.get("choose-table");
             labels.push(label(question, MESSAGES, Anchor::Center, WHITE));
             labels.extend(key_rows(engine, table_keys(view.rules, texts)));
             labels
         }
         Screen::Statistics => {
-            let mut labels = vec![chips(&view.playback.shown, texts)];
+            let mut labels = vec![chips(view.playback, texts)];
             labels.extend(statistics(engine, view.rules, texts));
             let back = vec![(texts.get("key-back"), WHITE)];
             labels.extend(key_rows(engine, vec![back]));
@@ -163,9 +171,13 @@ fn start(engine: &Engine, texts: &Texts, text: String, keys: Vec<KeyLabel>) -> V
     labels
 }
 
-/// The table and the chips, top left.
-fn chips(shown: &Shown, texts: &Texts) -> Label {
-    let values = [("table", shown.table.into()), ("chips", shown.chips.into())];
+/// The table and the chips, top left. Results still on their way aren't counted yet.
+fn chips(playback: &Playback, texts: &Texts) -> Label {
+    let shown = &playback.shown;
+    let values = [
+        ("table", shown.table.into()),
+        ("chips", playback.shown_chips().into()),
+    ];
     let text = texts.with("table-and-chips", &values);
     label(text, CHIPS, Anchor::Left, WHITE)
 }
@@ -174,9 +186,18 @@ fn chips(shown: &Shown, texts: &Texts) -> Label {
 fn table(engine: &Engine, view: &View) -> Vec<Label> {
     let (rules, playback, texts) = (view.rules, view.playback, view.texts);
     let shown = &playback.shown;
-    let mut labels = vec![chips(shown, texts)];
+    let chips = chips(playback, texts);
+    // A win flies into the middle of the chips label.
+    let total = chips.position + Vec2::new(engine.label_width(&chips) / 2.0, 0.0);
+    let mut labels = vec![chips];
     labels.extend(dealer_total(engine, shown));
     labels.extend(hand_labels(engine, shown, texts));
+    labels.extend(
+        playback
+            .glides
+            .iter()
+            .map(|glide| glide_label(engine, glide, total)),
+    );
 
     let mut messages = shown.messages.clone();
     // The rules are already further while events are playing, so questions and keys wait.
@@ -224,11 +245,33 @@ fn hand_labels(engine: &Engine, shown: &Shown, texts: &Texts) -> Vec<Label> {
             Some(result) => result.clone(),
             None => texts.with("bet", &[("bet", hand.bet.into())]),
         };
-        let front = layout::in_front(layout::player_card(count, index, 0));
-        let position = engine.screen_position(front) + Vec2::new(0.0, 42.0);
+        let position = bet_position(engine, count, index);
         labels.push(label(text, position, Anchor::Center, color));
     }
     labels
+}
+
+/// Where the bet of hand `hand` stands on the screen, when the player has `hands` hands.
+fn bet_position(engine: &Engine, hands: usize, hand: usize) -> Vec2 {
+    let front = layout::in_front(layout::player_card(hands, hand, 0));
+    engine.screen_position(front) + Vec2::new(0.0, BELOW_CARDS)
+}
+
+/// A result number on its way out of its bet: a win flies to `total`, a loss sinks and fades.
+fn glide_label(engine: &Engine, glide: &Glide, total: Vec2) -> Label {
+    let start = bet_position(engine, glide.hands, glide.hand);
+    let part = ease_in_out(glide.progress);
+    if glide.win {
+        let position = start.lerp(total, part);
+        label(glide.text.clone(), position, Anchor::Center, GREEN)
+    } else {
+        let position = start + Vec2::new(0.0, SINK * part);
+        let mut label = label(glide.text.clone(), position, Anchor::Center, RED);
+        // Letters and plate fade away together.
+        label.color[3] *= 1.0 - part;
+        label.plate[3] *= 1.0 - part;
+        label
+    }
 }
 
 /// A hand's total, to the right of its last card.
