@@ -6,14 +6,13 @@ use blackjack::card::{Card, Rank, Suit};
 use loadoutlab_engine::glam::Mat4;
 use loadoutlab_engine::{Engine, MeshId, Object, TextureId};
 
+use crate::assets;
+
 /// Playing card width in meters (63 mm).
 pub const WIDTH: f32 = 0.063;
 
 /// Playing card length in meters (88 mm).
 pub const LENGTH: f32 = 0.088;
-
-/// The folder with the card images in this repo.
-const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/cards");
 
 /// The card images and the shape of a card.
 pub struct Cards {
@@ -81,8 +80,8 @@ fn turned_over(place: Mat4) -> Mat4 {
 
 /// Loads one image from the card folder, for example "back" for back.png.
 fn load(engine: &mut Engine, name: &str) -> TextureId {
-    let path = format!("{FOLDER}/{name}.png");
+    let path = assets::path(&format!("cards/{name}.png"));
     engine
         .load_texture(&path)
-        .unwrap_or_else(|error| panic!("could not load {path}: {error}"))
+        .unwrap_or_else(|error| panic!("could not load {}: {error}", path.display()))
 }

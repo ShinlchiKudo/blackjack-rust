@@ -1,0 +1,111 @@
+# Builds the game for Windows and Linux and puts both on the release page as zip files.
+# It only runs by hand: on GitHub under Actions > Release > Run workflow.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, for example v0.1.0-alpha"
+        required: true
+
+# Nothing more than reading the code, except where a job says so.
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+
+# The same shell on Windows and Linux.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - system: windows
+            runner: windows-latest
+            program: blackjack.exe
+            # Builds Microsoft's runtime in, so the game needs nothing installed.
+            rustflags: -C target-feature=+crt-static
+          - system: linux
+            runner: ubuntu-24.04
+            program: blackjack
+            rustflags: ""
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check the version
+        run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]]; then
+            echo "The version must look like v0.1.0-alpha or v1.0.0, not '$VERSION'"
+            exit 1
+          fi
+      - name: Keep the line endings as they are (Git changes them on Windows)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - name: Build the game
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          cargo build --release --bin blackjack
+      - name: Put the folder together
+        env:
+          PROGRAM: ${{ matrix.program }}
+        run: |
+          folder="BlackjackSimulator $VERSION"
+          mkdir "$folder"
+          cp "target/release/$PROGRAM" "$folder/"
+          cp LICENSE-MIT LICENSE-APACHE "$folder/"
+          cp -r assets "$folder/"
+          # Only needed to make the cards, not to play.
+          rm -r "$folder/assets/cards/parts"
+          rm "$folder/assets/cards/PROMPTS.md" "$folder/assets/cards/build_cards.py"
+      - name: Pack the zip file
+        env:
+          ZIP: BlackjackSimulator-${{ inputs.version }}-${{ matrix.system }}.zip
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            7z a "$ZIP" "BlackjackSimulator $VERSION"
+          else
+            # zip remembers that the program may be started.
+            zip -qr "$ZIP" "BlackjackSimulator $VERSION"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.system }}
+          path: BlackjackSimulator-*.zip
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<'EOF'
+          **Windows:** download the `windows` zip, unpack it and start `blackjack.exe`. Windows may warn about an unknown publisher: "More info", then "Run anyway".
+
+          **Linux:** download the `linux` zip, unpack it and start `blackjack`.
+
+          Keep the `assets` folder next to the program. Your game is saved in `Documents/Blackjack`, so it stays when you download a newer version. If the game closes by itself, please send the file `error.txt` that then lies next to the program.
+          EOF
+          # A version with a suffix like -alpha is marked as a pre-release.
+          options=()
+          if [[ "$VERSION" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$VERSION" BlackjackSimulator-*.zip \
+            --target "$GITHUB_SHA" --title "Blackjack Simulator $VERSION" \
+            --notes-file notes.md "${options[@]}"

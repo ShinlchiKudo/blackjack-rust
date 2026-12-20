@@ -1,11 +1,18 @@
 //! The graphic version of Blackjack on the Loadout Lab Engine. The rules live in the
 //! library (`src/lib.rs`); this program shows them on the table.
 
+// The finished game opens only its own window on Windows, without a black console window
+// behind it. With `cargo run` the console stays, so messages can still be read there.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod assets;
 mod cards;
 mod hud;
 mod layout;
 mod playback;
 mod table_cards;
+
+use std::{env, fs, panic};
 
 use blackjack::rules::{Action, ActionError, Blackjack, Phase};
 use blackjack::save::SaveData;
@@ -17,14 +24,11 @@ use loadoutlab_engine::{Engine, Game, Key, Object, Texts};
 use cards::Cards;
 use playback::Playback;
 
-/// The font of all texts.
-const FONT: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/assets/fonts/Fredoka-Medium.ttf"
-);
+/// The font of all texts, in the `assets` folder.
+const FONT: &str = "fonts/Fredoka-Medium.ttf";
 
-/// All texts in English.
-const LANGUAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/lang/en.ftl");
+/// All texts in English, in the `assets` folder.
+const LANGUAGE: &str = "lang/en.ftl";
 
 /// How long a result stays on the table before the next round starts by itself, in seconds.
 const RESULT_TIME: f32 = 3.0;
@@ -33,7 +37,25 @@ const RESULT_TIME: f32 = 3.0;
 const NAME_LENGTH: usize = 16;
 
 fn main() {
+    note_crashes();
     loadoutlab_engine::run::<BlackjackGame>("Blackjack");
+}
+
+/// Leaves a file `error.txt` next to the program when the game crashes. The finished game has
+/// no console window, so otherwise nobody could see what went wrong.
+fn note_crashes() {
+    let print = panic::take_hook();
+    panic::set_hook(Box::new(move |crash| {
+        print(crash);
+        if cfg!(not(debug_assertions))
+            && let Ok(program) = env::current_exe()
+        {
+            let version = env!("CARGO_PKG_VERSION");
+            let note = format!("Blackjack {version} on {}\n{crash}\n", env::consts::OS);
+            // If even this fails there is nothing left to try.
+            let _ = fs::write(program.with_file_name("error.txt"), note);
+        }
+    }));
 }
 
 /// What the player looks at, and so what the keys do. At the table the rules' phase decides
@@ -89,9 +111,9 @@ impl Game for BlackjackGame {
     fn start(engine: &mut Engine) -> Self {
         engine.set_camera(layout::CAMERA_EYE, layout::CAMERA_TARGET);
         engine
-            .load_font(FONT)
+            .load_font(assets::path(FONT))
             .unwrap_or_else(|error| panic!("could not load {FONT}: {error}"));
-        let texts = Texts::load(LANGUAGE)
+        let texts = Texts::load(assets::path(LANGUAGE))
             .unwrap_or_else(|error| panic!("could not load {LANGUAGE}: {error}"));
         let cards = Cards::load(engine);
         let furniture = layout::furniture(engine, &cards);

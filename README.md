@@ -14,7 +14,13 @@ A Blackjack game in Rust for one player against the dealer, with real casino rul
 - Statistics for the current game and for all games: win rate, biggest win, longest win streak, Blackjacks and more
 - Chips only, no real money
 
-## Playing
+## Download
+
+Ready-made versions for Windows and Linux are on the [release page](https://github.com/ShinlchiKudo/blackjack-rust/releases); you don't need Rust for them. Download the zip for your system, unpack it and start `blackjack.exe` (Windows) or `blackjack` (Linux). Keep the `assets` folder next to the program.
+
+These are early alpha versions. Windows may warn about an unknown publisher, because the program isn't signed: choose "More info", then "Run anyway". If the game closes by itself, it leaves a file `error.txt` next to the program that says why.
+
+## Playing from the source code
 
 You need [Rust](https://www.rust-lang.org/tools/install) (stable, edition 2024).
 
@@ -82,6 +88,7 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `hud.rs` | Which texts and buttons are on each screen, and where |
 | `layout.rs` | Where the cards, the shoe and the discard pile lie |
 | `cards.rs` | Loads the card images |
+| `assets.rs` | Finds the `assets` folder: next to the program, or in this repo with `cargo run` |
 
 Its texts are in a language file, `assets/lang/en.ftl`.
 
@@ -115,6 +122,13 @@ The card images in `assets/cards/` are not covered by this license: all rights r
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### 2026-12-20: Versions to download
+
+- The game can be downloaded for Windows and Linux and starts with a double click, without Rust
+- GitHub builds both zip files (Actions > Release > Run workflow, with a version like `v0.1.0-alpha`)
+- The graphic version finds its files next to the program, so it runs from any folder
+- On Windows no console window opens behind the game; after a crash `error.txt` says what went wrong
 
 ### 2026-12-20: The mouse in the graphic version
 
