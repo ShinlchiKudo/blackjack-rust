@@ -45,6 +45,14 @@ const DISCARD_PILE_HEIGHT: f32 = 0.012;
 /// above the cards already lying on the table.
 pub const SLIDE_LIFT: f32 = 0.01;
 
+/// Positions the five chips in a shallow arc, with the center closest to the player.
+pub fn bet_chips(slot: usize) -> Vec3 {
+    let offset = slot as f32 - 2.0;
+    let x = offset * 0.050;
+    let z = 0.186 - offset * offset * 0.004;
+    Vec3::new(x, ABOVE_TABLE, z)
+}
+
 /// Where a new card starts: inside the shoe, just above the felt, so it seems to slide out
 /// from under it.
 pub fn shoe_start() -> Vec3 {

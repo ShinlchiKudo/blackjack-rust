@@ -7,6 +7,7 @@
 
 mod assets;
 mod cards;
+mod chips;
 mod hud;
 mod layout;
 mod playback;
@@ -22,6 +23,7 @@ use loadoutlab_engine::glam::Vec2;
 use loadoutlab_engine::{Engine, Game, Key, Object, Texts};
 
 use cards::Cards;
+use chips::Chips;
 use playback::Playback;
 
 /// The font of all texts, in the `assets` folder.
@@ -93,6 +95,8 @@ struct BlackjackGame {
     texts: Texts,
     /// The card images and the shape of a card.
     cards: Cards,
+    /// The shared shape and five betting textures.
+    chips: Chips,
     /// The table top, the shoe and the discard pile; they never move.
     furniture: Vec<Object>,
     /// What the player has seen so far, and the events still to come.
@@ -116,6 +120,7 @@ impl Game for BlackjackGame {
         let texts = Texts::load(assets::path(LANGUAGE))
             .unwrap_or_else(|error| panic!("could not load {LANGUAGE}: {error}"));
         let cards = Cards::load(engine);
+        let chips = Chips::load(engine);
         let furniture = layout::furniture(engine, &cards);
         // The same save as the console version.
         let (rules, screen) = resume(save::load(), save::load_all_time());
@@ -127,6 +132,7 @@ impl Game for BlackjackGame {
             has_save,
             texts,
             cards,
+            chips,
             furniture,
             playback,
             result_time: 0.0,
@@ -137,6 +143,10 @@ impl Game for BlackjackGame {
 
     /// Turns a key into what it means on the screen the player looks at.
     fn key_pressed(&mut self, key: Key, engine: &mut Engine) {
+        // Reserve the arrows for chip selection so they cannot answer a prompt.
+        if matches!(key, Key::ArrowLeft | Key::ArrowRight) {
+            return;
+        }
         match self.screen {
             Screen::WelcomeBack => self.welcome_back(key),
             Screen::NameEntry { .. } => self.type_name(key),
@@ -210,7 +220,7 @@ impl BlackjackGame {
         };
         match key {
             Key::Char(c) if !c.is_control() && name.chars().count() < NAME_LENGTH => name.push(c),
-            Key::Char(_) => {}
+            Key::Char(_) | Key::ArrowLeft | Key::ArrowRight => {}
             Key::Backspace => {
                 name.pop();
             }
@@ -404,6 +414,16 @@ impl BlackjackGame {
         // Every card where it is right now, on its place or on its way.
         let cards = self.playback.table_cards.objects(&self.cards);
         engine.objects.extend(cards);
+        if matches!(self.screen, Screen::Table)
+            && self.rules.phase() == Phase::Betting
+            && !self.rules.is_last_chance()
+            && !self.is_playing()
+        {
+            let chips = self.chips.objects();
+            engine.objects.extend(chips);
+            let bets = table::bets(self.rules.table());
+            engine.objects.extend(self.chips.value_objects(&chips, bets));
+        }
         let view = hud::View {
             screen: &self.screen,
             has_save: self.has_save,

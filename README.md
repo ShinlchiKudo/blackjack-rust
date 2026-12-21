@@ -2,7 +2,7 @@
 
 A Blackjack game in Rust for one player against the dealer, with real casino rules: 6 decks, the dealer stands on every 17, Blackjack pays 3:2.
 
-> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: it plays the whole game: the cards slide out of the shoe and turn over, and every choice is a button for the mouse as well as a key; the bets as chips on the table come next.
+> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: it plays the whole game: the cards slide out of the shoe and turn over, and every choice is a button for the mouse as well as a key; five 3D chips show the current bets. Use the buttons or keys 1 to 5 to place a bet. Chip selection is still in development.
 
 ## Features
 
@@ -86,8 +86,9 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `playback.rs` | Shows the events one after the other: first their cards move, then their texts; the result numbers |
 | `table_cards.rs` | Every card on the table: where it lies and how it moves there (dealt, turned over, split, collected) |
 | `hud.rs` | Which texts and buttons are on each screen, and where |
-| `layout.rs` | Where the cards, the shoe and the discard pile lie |
+| `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie |
 | `cards.rs` | Loads the card images |
+| `chips.rs` | Shares one mesh across five chip colors and reuses number textures between tables |
 | `assets.rs` | Finds the `assets` folder: next to the program, or in this repo with `cargo run` |
 
 Its texts are in a language file, `assets/lang/en.ftl`.
@@ -100,11 +101,12 @@ cargo test
 
 ## Art
 
-The card images in `assets/cards/` are made with AI: the parts (suit symbols, faces, ornaments, logo) come from Nano Banana 3, and a script (`build_cards.py`) puts them together into all 53 cards. The font is [Fredoka](https://github.com/google/fonts/tree/main/ofl/fredoka) (SIL Open Font License). Every asset with its source and license is listed in [`assets/CREDITS.md`](assets/CREDITS.md).
+The card images in `assets/cards/` are made with AI: the parts (suit symbols, faces, ornaments, logo) come from Nano Banana 3, and a script (`build_cards.py`) puts them together into all 53 cards. The chip artwork in `assets/chips/` was created with Nano Banana 3 and prepared with Imagegen. The font is [Fredoka](https://github.com/google/fonts/tree/main/ofl/fredoka) (SIL Open Font License). Every asset with its source and license is listed in [`assets/CREDITS.md`](assets/CREDITS.md).
 
 ## What's next
 
-- The rest of the graphic version: the bets as chips on the table; a main menu; settings with German; the final look of the table
+- Improve the lettering on the chips and add chip selection, a betting spot and animations
+- A main menu, settings with German and the final look of the table
 - Testing on Windows
 - More card games on the same engine, starting with Solitaire
 
@@ -122,6 +124,12 @@ The card images in `assets/cards/` are not covered by this license: all rights r
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### 2026-12-21: Betting chips on the table
+
+- The graphic game shows five 40 mm chips in a shallow arc during betting
+- The values change with the table. The on-screen buttons still handle bets and can overlap the first two chips
+- Release packages include the finished chip images and omit the source artwork
 
 ### 2026-12-20: Versions to download
 

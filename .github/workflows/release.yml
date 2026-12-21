@@ -62,8 +62,9 @@ jobs:
           cp "target/release/$PROGRAM" "$folder/"
           cp LICENSE-MIT LICENSE-APACHE "$folder/"
           cp -r assets "$folder/"
-          # Only needed to make the cards, not to play.
+          # Leave the source artwork out of the download.
           rm -r "$folder/assets/cards/parts"
+          rm -rf "$folder/assets/chips/parts"
           rm "$folder/assets/cards/PROMPTS.md" "$folder/assets/cards/build_cards.py"
       - name: Pack the zip file
         env:
