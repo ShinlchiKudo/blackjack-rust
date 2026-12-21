@@ -1,0 +1,29 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="640" height="1140" viewBox="-320 -570 640 1140">
+  <defs>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="-235" y1="-430" x2="225" y2="430">
+      <stop stop-color="#b87520"/><stop offset=".18" stop-color="#f8ce69"/>
+      <stop offset=".27" stop-color="#fff3bc"/><stop offset=".46" stop-color="#c78729"/>
+      <stop offset=".7" stop-color="#ffe999"/><stop offset=".94" stop-color="#b9771e"/>
+    </linearGradient>
+  </defs>
+  <g fill="none">
+    <ellipse rx="293" ry="543" stroke="#291903" stroke-width="20"/>
+    <ellipse rx="293" ry="543" stroke="url(#gold)" stroke-width="14"/>
+    <ellipse rx="292" ry="542" stroke="#fff1bc" stroke-width="2"/>
+    <!-- Reuse the same path so every stitch casts its own aligned shadow. -->
+    <g stroke="#180e07" stroke-width="14" stroke-dasharray="24 15.1" stroke-linecap="round">
+      <ellipse id="thread" rx="273" ry="511" transform="translate(2 5)" />
+      <use xlink:href="#thread" x="-2" y="-5" stroke="#a56821" stroke-width="12"/>
+      <use xlink:href="#thread" x="-3" y="-7" stroke="#e0aa51" stroke-width="7"/>
+      <use xlink:href="#thread" x="-4" y="-8" stroke="#ffdf91" stroke-width="3"/>
+    </g>
+    <ellipse rx="210" ry="405" stroke="#341f0c" stroke-width="14"/>
+    <ellipse rx="210" ry="405" stroke="url(#gold)" stroke-width="8"/>
+  </g>
+  <g fill="url(#gold)" stroke="#4b2d0c" stroke-width="1">
+    <path d="M0 -490 C-8 -477 -27 -459 -27 -445 C-27 -427 -11 -427 -3 -438 L-8 -420 H8 L3 -438 C11 -427 27 -427 27 -445 C27 -459 8 -477 0 -490Z"/>
+    <path d="M240 34 C227 15 217 2 217 -15 C217 -36 233 -38 240 -21 C247 -38 263 -36 263 -15 C263 2 253 15 240 34Z"/>
+    <path d="M0 420 L22 456 0 492 -22 456Z"/>
+    <path d="M-248 34 L-243 12 C-259 33 -271 -4 -253 -9 Q-250 -10 -246 -7 C-262 -42 -218 -42 -234 -7 Q-230 -10 -227 -9 C-209 -4 -221 33 -237 12 L-232 34Z"/>
+  </g>
+</svg>

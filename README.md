@@ -32,6 +32,8 @@ cargo run --release --bin blackjack-console
 
 The graphic version starts with `cargo run --release`. It plays the same game with the same keys, and every key is also a button to click: your choices at the bottom left, the settings, the table choice and quitting at the top right, next to a small box with the statistics of this game. The cards slide out of the shoe and turn over at their places, and at the end of a round each hand's result glides out of its bet (a win into your chips, a loss down). Any key or click skips ahead while things move. Both versions share the same save, so you can switch between them.
 
+To compare the chip lettering and card details without opening a save, run `cargo run -- --preview-chips`. The preview starts at table 10. Either horizontal arrow switches between tables 1 and 10. Esc closes the window.
+
 Every choice is a single key press; only your name is typed and confirmed with Enter.
 
 | Key | Action |
@@ -88,12 +90,13 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `hud.rs` | Which texts and buttons are on each screen, and where |
 | `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie |
 | `cards.rs` | Loads the card images |
+| `preview.rs` | Shows cards and chips in a separate preview without loading a game |
 | `chips.rs` | Shares one mesh across five chip colors and reuses number textures between tables |
 | `assets.rs` | Finds the `assets` folder: next to the program, or in this repo with `cargo run` |
 
 Its texts are in a language file, `assets/lang/en.ftl`.
 
-Tests: 63 unit tests, among them whole rounds with fixed cards (soft 17, split Aces, resplit, insurance, tables, game over).
+Tests include a chip sizing check and 63 library tests, among them whole rounds with fixed cards (soft 17, split Aces, resplit, insurance, tables, game over).
 
 ```sh
 cargo test
@@ -105,7 +108,7 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 
 ## What's next
 
-- Improve the lettering on the chips and add chip selection, a betting spot and animations
+- Check the lettering at small window sizes and add chip selection, a betting spot and animations
 - A main menu, settings with German and the final look of the table
 - Testing on Windows
 - More card games on the same engine, starting with Solitaire
@@ -124,6 +127,12 @@ The card images in `assets/cards/` are not covered by this license: all rights r
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### Unreleased
+
+- The table uses black Floral Jacquard cloth from [Poly Haven](https://polyhaven.com/a/floral_jacquard). Table messages appear at the lower left above the action buttons.
+- Four-digit bets use an 18 mm maximum diagonal to leave more room around the numbers
+- Added a standalone chip and card preview for tables 1 and 10
 
 ### 2026-12-21: Betting chips on the table
 

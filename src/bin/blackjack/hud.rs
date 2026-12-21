@@ -34,7 +34,7 @@ const WARNING: Vec2 = Vec2::new(40.0, 132.0);
 /// The title of the start screens: above the messages.
 const TITLE: Vec2 = Vec2::new(960.0, 400.0);
 
-/// The messages: in the middle, between the dealer's and the player's cards.
+/// Center of the messages on menu screens.
 const MESSAGES: Vec2 = Vec2::new(960.0, 530.0);
 
 /// The middle of the statistics.
@@ -321,8 +321,11 @@ fn table(hud: &mut Hud, engine: &Engine, view: &View) {
         key_rows(hud, engine, keys(rules, texts), Align::Left);
     }
     if !messages.is_empty() {
-        let text = messages.join("\n");
-        hud.add(label(text, MESSAGES, Anchor::Center, WHITE));
+        let mut message = label(messages.join("\n"), Vec2::ZERO, Anchor::Center, WHITE);
+        // Grow upward above both action rows and keep long lines inside the left edge.
+        let size = engine.label_size(&message);
+        message.position = Vec2::new((CHIPS.x + size.x / 2.0).max(350.0), 914.0 - size.y / 2.0);
+        hud.add(message);
     }
 }
 

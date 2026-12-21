@@ -11,6 +11,7 @@ mod chips;
 mod hud;
 mod layout;
 mod playback;
+mod preview;
 mod table_cards;
 
 use std::{env, fs, panic};
@@ -40,6 +41,9 @@ const NAME_LENGTH: usize = 16;
 
 fn main() {
     note_crashes();
+    if env::args_os().skip(1).any(|arg| arg == "--preview-chips") {
+        return loadoutlab_engine::run::<preview::Preview>("Blackjack");
+    }
     loadoutlab_engine::run::<BlackjackGame>("Blackjack");
 }
 

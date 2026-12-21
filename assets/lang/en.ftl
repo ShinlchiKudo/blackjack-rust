@@ -43,6 +43,7 @@ key-desktop = (D) Desktop
 ## Betting
 
 choose-bet = Choose your bet:
+chip-preview = Preview · Table { $table } · Left / Right to switch · Esc to close
 key-bet = ({ $key }) { $bet }
 wrong-bet-key = !! Press 1 to 5, T or I !!
 not-enough-chips = You don't have enough chips for this bet!

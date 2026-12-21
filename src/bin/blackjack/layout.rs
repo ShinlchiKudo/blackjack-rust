@@ -4,6 +4,7 @@
 use loadoutlab_engine::glam::{Mat4, Vec3};
 use loadoutlab_engine::{Engine, Object};
 
+use crate::assets;
 use crate::cards::{self, Cards};
 
 /// The player's eyes: 40 cm from the middle of the table towards the player, 36 cm above it.
@@ -98,7 +99,11 @@ pub fn in_front(first_card: Vec3) -> Vec3 {
 /// The things that never move: the table top, the shoe and the discard pile.
 pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
     let white = engine.white();
-    let table = engine.rectangle("table", 1.6, 0.9, [0.05, 0.3, 0.15]);
+    // One portrait tile per 20 × 30 cm keeps the weave close to its original proportions.
+    let table = engine.rectangle("fabric tile", 0.2, 0.3, [1.0; 3]);
+    let fabric = engine
+        .load_texture(assets::path("textures/table-fabric.png"))
+        .expect("could not load the table fabric");
     let shoe = engine.cuboid("shoe", 0.11, 0.09, 0.2, [0.45, 0.08, 0.08]);
     let pile_color = [0.92, 0.9, 0.85];
     let pile = engine.cuboid(
@@ -108,13 +113,19 @@ pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
         cards::LENGTH,
         pile_color,
     );
-    // The top card of the discard pile lies on the pile and shows its back.
-    vec![
-        Object {
-            mesh: table,
-            texture: white,
-            transform: Mat4::IDENTITY,
-        },
+    let mut objects = Vec::new();
+    for row in 0..3 {
+        for column in 0..8 {
+            let x = (column as f32 - 3.5) * 0.2;
+            let z = (row as f32 - 1.0) * 0.3;
+            objects.push(Object {
+                mesh: table,
+                texture: fabric,
+                transform: Mat4::from_translation(Vec3::new(x, 0.0, z)),
+            });
+        }
+    }
+    objects.extend([
         Object {
             mesh: shoe,
             texture: white,
@@ -126,5 +137,6 @@ pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
             transform: Mat4::from_translation(DISCARD_PILE),
         },
         cards.back(Mat4::from_translation(pile_top())),
-    ]
+    ]);
+    objects
 }

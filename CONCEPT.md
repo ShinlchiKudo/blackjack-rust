@@ -4,7 +4,7 @@ Florian Schörgenhuber · Dec 21, 2026
 
 A Blackjack game for one player against the dealer, with real casino rules: 6 decks, the dealer stands on 17, Blackjack pays 3:2. It starts as a text game in the console; the finished game has graphics.
 
-Status (Dec 21, 2026): the Blackjack rules, the console version, saving and statistics are finished. The graphic version runs on the Loadout Lab Engine (its own repo `loadoutlab-engine`, with its own concept): feature 1 (the cards on the table), feature 2 (whole rounds, start, table choice, statistics), feature 3 (movement) and feature 4, part 1 (the mouse: every key is also a button, the new table layout, the settings and the quit question) are done. Feature 4, part 2 is underway. The engine reports Left and Right (4.2.1). The engine builds rounded discs (4.2.2). The five textured chips now show the current table’s bets (4.2.3b). Details are in Current state of the code.
+Status (Dec 21, 2026): the Blackjack rules, the console version, saving and statistics are finished. The graphic version runs on the Loadout Lab Engine (its own repo `loadoutlab-engine`, with its own concept): feature 1 (the cards on the table), feature 2 (whole rounds, start, table choice, statistics), feature 3 (movement) and feature 4, part 1 (the mouse: every key is also a button, the new table layout, the settings and the quit question) are done. Feature 4, part 2 is underway. The engine reports Left and Right (4.2.1). The engine builds rounded discs (4.2.2). The five chips show the current bets with smoother lettering (4.2.3c). The table uses black Jacquard cloth. Integrating the gold oval is next (4.2.4). Details are in Current state of the code.
 
 ## Goal and scope
 
@@ -237,7 +237,7 @@ The game starts as a text game in the console. Decisions are single key presses 
 
 The finished game is a 2.5D Blackjack game on an own game engine. Blackjack is the first game on that engine; more card games, like Solitaire, can follow.
 
-- Graphics: 2.5D, with the table, the cards and the chips
+- Graphics: colorful, sculpted 2.5D with crisp card artwork, legible numbers and smooth edges. See Look and camera in the engine concept.
 - Mouse: the main way to play (decided Dec 19, 2026): buttons on the screen for every action, from hit, stand, double, surrender and split to insurance; the five bets lie as chips on the table (click a chip to select it, then click it again or click the betting spot to place it)
 - Keyboard: every action also has a key (1 to 5 still place a bet at once; Left and Right select a chip, Space or Enter places it); the keys can be changed in the settings
 - Screens (decided Dec 19, 2026): a main menu (Continue, New game, Options, Statistics, Quit) instead of the welcome back screen; at the table Esc opens the settings; the quit button asks "Main menu?" or "Desktop?". Details and the planned layout are in the engine concept (Wishes for the finished look)
@@ -246,27 +246,39 @@ The finished game is a 2.5D Blackjack game on an own game engine. Blackjack is t
 - The console (text) version stays as a quick test and debug version of the rules
 - Chips are never sold for real money (that would make it real gambling)
 
+### Visual polish for later
+
+The current cards and chips are accepted for feature 4.2. Use the preview of tables 1 and 10 to compare future changes at 768 × 432, 1280 × 720 and 2560 × 1368.
+
+- [ ] Make dealer ranks and suit symbols easier to read in small windows. Check overlapping hands, especially the exposed corners.
+- [ ] Keep four-digit values sharp on the 40 mm chips and check the gold rim details.
+- [ ] Check card and chip edges at rest and in motion. Keep the artwork crisp as lighting and shadows are added.
+
 ### Bet chip design (feature 4, part 2)
 
 - **Decided:** For a double, put a matching chip beside the first one. On a split, move the original chip with its hand and fly a matching chip to the new hand. Keep each bet aligned with its hand on further splits.
-- **Decided:** Keep the original betting circle on the felt when splitting. Place chips in front of their hands without adding circles.
+- **Decided:** Keep the original betting oval on the felt when splitting. Place chips on the dealer side of their hands without adding spots.
 - **Decided:** Insurance uses a purple chip showing the insurance cost, with its own spot if space allows. Last Chance uses a gold chip showing the remaining balance. Florian created both designs with Nano Banana 3.
 - **Replaced:** Silver was too hard to distinguish from the white betting chip.
 - **Decided:** Chip sounds come with the rest of the audio after version 1.
 - The new originals in `assets/chips/parts/originals/` are `Chip_All_In.webp` (gold and black) and `Chip_Insurence.webp` (purple and gold). Both still need transparent textures.
 - **Decided:** Settle each hand separately. Chips slide to the player on a win or push and to the dealer on a loss or surrender. Keep the animated result numbers. On surrender, show the refund (half the bet rounded down).
 - **Decided:** Hover lifts a chip slightly and gives it a pale white rim. The selected chip stays raised with a gold rim that brightens on hover.
-- **Decided:** Click a chip to select it. Click it again or click the betting spot to place the bet, with no time limit. The spot has two concentric gold circles and a small ornament.
+- **Decided:** Click a chip to select it. Click it again or click the betting spot to place the bet, with no time limit. The spot stays unlit even when a chip is selected.
+- **Decided:** Use a 60 × 110 mm oval betting spot between the player's cards and the dealer, toward the middle of the table. Use glossy gold print on the black patterned cloth (`assets/textures/table-fabric.jpg`). Put the four suit symbols between a thicker outer oval and a thinner inner oval. Give the dark gold stitching a raised appearance with highlights and shadows. All face the player (spades at the top, hearts on the right, diamonds at the bottom, clubs on the left).
+- **Decided:** Keep the cards in place if possible. Move the player's cards toward the player only if more room is needed on the dealer side.
+- **Decided:** Center the oval at x = 0, z = −0.037 m. Temporarily place all table messages and questions at the lower left above the action rows. Keep hand totals and payouts with the hands.
+- **Open:** Review the lower-left display immediately after the chip feature. Decide which messages to keep, including whether the chips alone make the betting prompt redundant. Check long messages and split hands.
 - **Decided:** All chips keep their colors and can be selected. Check affordability only when placing a bet. The existing rules handle insufficient chips and offers to move down.
 - **Decided:** At the same table, preselect the last bet or the highest affordable smaller bet. Start without a selection after changing tables, starting a new game or loading a save. The selection is never saved.
 - **Decided:** Left and Right cycle through the five chips, wrapping at both ends. With no selection, Right selects white and Left selects black. Space and Enter place the selected bet and do nothing without a selection. Keys 1 to 5 still place bets immediately.
-- **Decided:** Start with five 40 mm chips in a shallow arc. The first screenshot confirmed the size. Check readability again with four digits. All five slide up together, ease just past their places and settle back gently.
+- **Decided:** Start with five 40 mm chips in a shallow arc. Keep this size after the first review of tables 1 and 10. All five slide up together, ease just past their places and settle back gently.
 - **Decided:** Once a bet is accepted, the chosen chip flies to the betting spot in a short arc with a slight turn while the other four slide down out of view together.
 - **Decided:** In the graphic game, wait 0.5 seconds after playback, then bring the chips back as the cards are collected if betting resumes. The current build still waits 3 seconds. The console keeps its own pause.
 - **Decided:** From the smallest to the largest bet, the five chips are white, red, green, blue and black. The colors stay in that order at every table.
 - **Decided:** Build the chips in code with rounded edges, a slightly raised rim and a shallow recess in the center. Continue the eight gold markings down the side. Show the full value in dark brown without separators (for example `1000`).
-- Florian created five 1024 × 1024 WebP images with Nano Banana 3 in `assets/chips/parts/originals/`. Each has eight gold rim markings and a magenta background. Five transparent 1254 × 1254 PNGs in `assets/chips/` were prepared with Imagegen. Small differences in the rim and shading remain. Check them in the game before final approval.
-- **Open:** Check Fredoka readability at the table before choosing the final font. Another idea is lettering inspired by dollar bills.
+- Florian created five 1024 × 1024 WebP images with Nano Banana 3 in `assets/chips/parts/originals/`. Each has eight gold rim markings and a magenta background. Five transparent 1254 × 1254 PNGs in `assets/chips/` were prepared with Imagegen. Small differences in the rim and shading remain. The current artwork is accepted for this stage.
+- **Open:** Keep Fredoka for now and revisit the font during the graphics pass. Another idea is lettering inspired by dollar bills.
 
 ### Engine and code structure
 
@@ -395,4 +407,8 @@ Graphic version (`src/bin/blackjack/`, on the Loadout Lab Engine; features 1 to 
 - Dec 21, 2026: 4.2.1. The graphic game ignores Left and Right until chip selection is ready, so neither key answers questions or leaves a screen. Local builds use the updated engine.
 - 4.2.3a: `chips.rs` loads five textures and one shared mesh (40 mm diameter, 3.4 mm high). `layout::bet_chips` places them in an arc. `show` draws them during ordinary betting after playback. The buttons still place the bets.
 - The first screenshot shows all five chips. The old buttons overlap white and red.
-- 4.2.3b: `Chips::load_values` builds 32 distinct dark brown Fredoka textures for the 50 bets. `value_objects` places them on transparent rectangles that follow the chips. `show` uses the current table. The first screenshot shows jagged digit edges, especially on 100. The current text heights are 8 mm for 100 and 6.51 mm for 1000. Next: improve edge smoothing and visually check four-digit values before planning the betting spot. Then, as a proposal: the main menu, the settings, the look, Windows (see Version 1 and later in the engine concept)
+- 4.2.3b: `Chips::load_values` builds 32 distinct dark brown Fredoka textures for the 50 bets. `value_objects` places them on transparent rectangles that follow the chips. `show` uses the current table. The first screenshot shows jagged digit edges, especially on 100. The initial text heights were 8 mm for 100 and 6.51 mm for 1000. The checkpoint is Blackjack `1a39d83` and engine `082e794`.
+- 4.2.3c: the engine blends text over solid objects. The maximum diagonal for four-digit bets is 18 mm, down from 19 mm. Shorter values keep their original sizing. `cargo run -- --preview-chips` starts a separate comparison scene with no saves. Left or Right toggles tables 10 and 1. Esc exits. An offscreen review of tables 1 and 10 showed clear values at 1280 × 720 and 2560 × 1368. At 768 × 432 four-digit values look soft and dealer ranks are hard to read.
+- 4.2.4 (in progress): the game loads `textures/table-fabric.png` once for 8 × 3 tiles of Floral Jacquard. The JPG original stays in the repo. Table messages now grow upward from the lower left. The oval has an SVG source and a transparent PNG with a gold gradient and shaded stitches. Only the isolated test build draws the oval.
+- Next in 4.2.4, the developer adds three blocks in shared mode. Add `Engine::load_decal` in the engine, then the oval constants and `betting_spot` helper in `layout.rs`, then push the object once in `furniture` outside the tiling loops. Check both projects and inspect the oval in `--preview-chips`. Check long messages and split hands in regular play because the preview omits the game HUD.
+- Continue with chip selection, placement and animation. Review the lower-left display immediately after the chip feature. Later proposals include the main menu, the settings, the look, Windows (see Version 1 and later in the engine concept)

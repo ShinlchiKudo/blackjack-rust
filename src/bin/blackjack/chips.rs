@@ -43,8 +43,7 @@ impl Chips {
                     .text_texture(&amount.to_string(), [70, 39, 24])
                     .expect("load the font before the bet values");
 
-                // Fit the whole rectangle inside a circle of 19 mm diameter.
-                let height = 0.008_f32.min(0.019 / aspect.hypot(1.0));
+                let height = value_height(amount, aspect);
                 let size = Vec3::new(height * aspect, 1.0, height);
                 let lift = Mat4::from_translation(Vec3::Y * 0.0032552);
                 Object {
@@ -73,5 +72,26 @@ impl Chips {
             texture: self.faces[slot],
             transform: Mat4::from_translation(layout::bet_chips(slot)),
         })
+    }
+}
+
+/// Leave an extra half millimeter on each side of four-digit values.
+fn value_height(amount: u32, aspect: f32) -> f32 {
+    let diameter = if amount >= 1000 { 0.018 } else { 0.019 };
+    0.008_f32.min(diameter / aspect.hypot(1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::value_height;
+
+    #[test]
+    fn only_four_digit_bets_get_the_extra_margin() {
+        let aspect = 3.0_f32;
+        for (bet, diameter) in [(900, 0.019), (1000, 0.018), (3000, 0.018)] {
+            let diagonal = value_height(bet, aspect) * aspect.hypot(1.0);
+            assert!((diagonal - diameter).abs() < 1e-6);
+        }
+        assert_eq!(value_height(20, 1.5), 0.008);
     }
 }
