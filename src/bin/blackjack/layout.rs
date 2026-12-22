@@ -96,6 +96,72 @@ pub fn in_front(first_card: Vec3) -> Vec3 {
     first_card + Vec3::new(CARD_STEP.x / 2.0, 0.0, cards::LENGTH / 2.0)
 }
 
+/// Center of the oval, just above the cloth and below the cards.
+pub const BETTING_SPOT: Vec3 = Vec3::new(0.0, 0.0001, -0.037);
+
+/// Visible dimensions of the oval in meters, excluding the transparent border.
+pub const BETTING_WIDTH: f32 = 0.060;
+pub const BETTING_LENGTH: f32 = 0.110;
+
+/// Adds the artwork's transparent margin on all four sides.
+fn betting_spot(engine: &mut Engine) -> Object {
+    let margin = 0.002;
+    let width = BETTING_WIDTH + 2.0 * margin;
+    let length = BETTING_LENGTH + 2.0 * margin;
+    let mesh = engine.rectangle("betting spot", width, length, [1.0; 3]);
+    let texture = engine
+        .load_decal(assets::path("textures/betting-spot.png"))
+        .expect("could not load the betting spot");
+    Object {
+        mesh,
+        texture,
+        transform: Mat4::from_translation(BETTING_SPOT),
+    }
+}
+
+/// Tests the table bounds and excludes the shoe and discard pile.
+pub(super) fn on_cloth(engine: &Engine, point: loadoutlab_engine::glam::Vec2) -> bool {
+    let Some(floor) = engine.point_at_height(point, 0.0) else {
+        return false;
+    };
+    if floor.x.abs() > 0.8 || floor.z.abs() > 0.45 {
+        return false;
+    }
+    for (center, width, length, height) in [
+        (SHOE, 0.11, 0.20, 0.09),
+        (
+            DISCARD_PILE,
+            cards::WIDTH,
+            cards::LENGTH,
+            DISCARD_PILE_HEIGHT,
+        ),
+    ] {
+        let Some(top) = engine.point_at_height(point, height) else {
+            continue;
+        };
+        let mut enter = 0.0_f32;
+        let mut exit = 1.0_f32;
+        for (start, delta, half) in [
+            (floor.x - center.x, top.x - floor.x, width * 0.5),
+            (floor.z - center.z, top.z - floor.z, length * 0.5),
+        ] {
+            if delta.abs() < 1e-7 {
+                if start.abs() > half {
+                    exit = -1.0;
+                }
+                continue;
+            }
+            let a = (-half - start) / delta;
+            let b = (half - start) / delta;
+            (enter, exit) = (enter.max(a.min(b)), exit.min(a.max(b)));
+        }
+        if enter <= exit {
+            return false;
+        }
+    }
+    true
+}
+
 /// The things that never move: the table top, the shoe and the discard pile.
 pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
     let white = engine.white();
@@ -125,6 +191,7 @@ pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
             });
         }
     }
+    objects.push(betting_spot(engine));
     objects.extend([
         Object {
             mesh: shoe,

@@ -503,16 +503,7 @@ fn keys(rules: &Blackjack, texts: &Texts) -> Vec<Vec<KeyButton>> {
         |name: &str, key: char, possible: bool| button(texts.get(name), Key::Char(key), possible);
     let no = button(texts.get("key-no"), Key::Char(' '), true);
     match rules.phase() {
-        // The bets until they lie as chips on the table; T and I are at the top right.
-        Phase::Betting => {
-            let bets = table::bets(rules.table()).into_iter().zip('1'..='5');
-            let bets = bets.map(|(bet, key)| {
-                let values = [("key", key.to_string().into()), ("bet", bet.into())];
-                let text = texts.with("key-bet", &values);
-                button(text, Key::Char(key), bet <= rules.chips())
-            });
-            vec![bets.collect()]
-        }
+        Phase::Betting => Vec::new(),
         Phase::MoveDownOffer { .. } | Phase::Insurance { .. } => {
             vec![vec![key("key-yes", 'Y', true), no]]
         }

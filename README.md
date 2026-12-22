@@ -2,7 +2,7 @@
 
 A Blackjack game in Rust for one player against the dealer, with real casino rules: 6 decks, the dealer stands on every 17, Blackjack pays 3:2.
 
-> **Status:** the text version in the console is complete and playable (tested on Linux). A graphic 2.5D version on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) is being built: it plays the whole game: the cards slide out of the shoe and turn over, and every choice is a button for the mouse as well as a key; five 3D chips show the current bets. Use the buttons or keys 1 to 5 to place a bet. Chip selection is still in development.
+> **Status:** The console game is complete and playable on Linux. The graphic version runs on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) and supports complete rounds with animated cards and selectable 3D chips.
 
 ## Features
 
@@ -16,7 +16,9 @@ A Blackjack game in Rust for one player against the dealer, with real casino rul
 
 ## Download
 
-Ready-made versions for Windows and Linux are on the [release page](https://github.com/ShinlchiKudo/blackjack-rust/releases); you don't need Rust for them. Download the zip for your system, unpack it and start `blackjack.exe` (Windows) or `blackjack` (Linux). Keep the `assets` folder next to the program.
+**[All Windows and Linux downloads, including earlier alpha versions](https://github.com/ShinlchiKudo/blackjack-rust/releases)**
+
+Choose a release and expand its Assets section. You do not need Rust to play. Download the zip for your system, unpack it and start `blackjack.exe` (Windows) or `blackjack` (Linux). Keep the `assets` folder next to the program.
 
 These are early alpha versions. Windows may warn about an unknown publisher, because the program isn't signed: choose "More info", then "Run anyway". If the game closes by itself, it leaves a file `error.txt` next to the program that says why.
 
@@ -30,7 +32,9 @@ cd blackjack-rust
 cargo run --release --bin blackjack-console
 ```
 
-The graphic version starts with `cargo run --release`. It plays the same game with the same keys, and every key is also a button to click: your choices at the bottom left, the settings, the table choice and quitting at the top right, next to a small box with the statistics of this game. The cards slide out of the shoe and turn over at their places, and at the end of a round each hand's result glides out of its bet (a win into your chips, a loss down). Any key or click skips ahead while things move. Both versions share the same save, so you can switch between them.
+The graphic version starts with `cargo run --release`. Both versions share the same save. The action buttons appear at the bottom left, with settings, tables, quit and statistics at the top right.
+
+Click a chip to select it. It rises and spins once. Click it again, click its original spot or click the gold oval to bet. Click bare cloth to cancel. You can change or confirm your selection during the spin. The next round at the same table starts with the previous bet or the next smaller affordable bet already raised. During card and result playback, a click skips ahead.
 
 To compare the chip lettering and card details without opening a save, run `cargo run -- --preview-chips`. The preview starts at table 10. Either horizontal arrow switches between tables 1 and 10. Esc closes the window.
 
@@ -38,7 +42,9 @@ Every choice is a single key press; only your name is typed and confirmed with E
 
 | Key | Action |
 | --- | --- |
-| 1 to 5 | Pick a bet |
+| 1 to 5 | Place a bet immediately |
+| Left / Right | Cycle through the five chips in the graphic game |
+| Enter / Space | Confirm the selected chip in the graphic game |
 | T | Change the table |
 | 1 to 9, 0 | In the table choice: pick a table (0 is table 10); any other key keeps your table |
 | I | Show the statistics |
@@ -91,12 +97,13 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie |
 | `cards.rs` | Loads the card images |
 | `preview.rs` | Shows cards and chips in a separate preview without loading a game |
-| `chips.rs` | Shares one mesh across five chip colors and reuses number textures between tables |
+| `chips.rs` | Selection, hit testing and rendering both faces of each chip |
+| `chips/motion.rs` | Interruptible hover, rise, spin and return movements |
 | `assets.rs` | Finds the `assets` folder: next to the program, or in this repo with `cargo run` |
 
 Its texts are in a language file, `assets/lang/en.ftl`.
 
-Tests include a chip sizing check and 63 library tests, among them whole rounds with fixed cards (soft 17, split Aces, resplit, insurance, tables, game over).
+Tests cover chip sizing, selection, animation, hit testing and 63 library tests, among them whole rounds with fixed cards (soft 17, split Aces, resplit, insurance, tables, game over).
 
 ```sh
 cargo test
@@ -108,7 +115,7 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 
 ## What's next
 
-- Check the lettering at small window sizes and add chip selection, a betting spot and animations
+- Check the lettering at small window sizes and animate the flight to the betting spot
 - A main menu, settings with German and the final look of the table
 - Testing on Windows
 - More card games on the same engine, starting with Solitaire
@@ -128,11 +135,13 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ## Changelog
 
-### Unreleased
+### v0.2.0-alpha
 
-- The table uses black Floral Jacquard cloth from [Poly Haven](https://polyhaven.com/a/floral_jacquard). Table messages appear at the lower left above the action buttons.
-- Four-digit bets use an 18 mm maximum diagonal to leave more room around the numbers
-- Added a standalone chip and card preview for tables 1 and 10
+- Choose one of five 3D chips with the mouse or arrow keys. Click the selected chip or the gold oval, or press Enter or Space to bet. Keys 1 to 5 still bet immediately.
+- The selected chip rises and spins once. Both sides show its value. Switch chips or place the bet at any time during the spin.
+- At the same table, the previous bet or the next smaller affordable bet starts raised. Click bare cloth to clear the selection.
+- The table now has black Floral Jacquard cloth from [Poly Haven](https://polyhaven.com/a/floral_jacquard), a stitched gold betting oval and messages at the lower left.
+- Chip values have smoother edges and more room for four digits. A separate preview shows tables 1 and 10 without opening a save.
 
 ### 2026-12-21: Betting chips on the table
 

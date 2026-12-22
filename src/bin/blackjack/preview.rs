@@ -18,11 +18,7 @@ impl Preview {
     fn show(&mut self, engine: &mut Engine, table: u32) {
         self.table = table;
         engine.objects.truncate(self.fixed_objects);
-        let chips = self.chips.objects();
-        engine.objects.extend(chips);
-        engine
-            .objects
-            .extend(self.chips.value_objects(&chips, table::bets(table)));
+        self.chips.draw(engine, table::bets(table));
         engine.labels = vec![Label {
             text: self.texts.with("chip-preview", &[("table", table.into())]),
             position: Vec2::new(960.0, 58.0),

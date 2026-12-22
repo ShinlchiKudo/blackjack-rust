@@ -147,7 +147,22 @@ impl Game for BlackjackGame {
 
     /// Turns a key into what it means on the screen the player looks at.
     fn key_pressed(&mut self, key: Key, engine: &mut Engine) {
-        // Reserve the arrows for chip selection so they cannot answer a prompt.
+        if self.can_select_chip() {
+            match key {
+                Key::ArrowLeft | Key::ArrowRight => {
+                    self.chips.selection.cycle(key == Key::ArrowRight);
+                    return;
+                }
+                Key::Enter | Key::Char(' ') => {
+                    if let Some(number) = self.chips.selection.confirmed() {
+                        self.act(Action::Bet(number));
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+        // Arrow keys must never answer a prompt or leave a menu.
         if matches!(key, Key::ArrowLeft | Key::ArrowRight) {
             return;
         }
@@ -169,11 +184,19 @@ impl Game for BlackjackGame {
         }
     }
 
-    /// A click: on a button it does what the button's key does, anywhere else nothing.
+    /// Screen buttons take priority over objects on the table.
     /// Only while things move at the table, any click shows the rest at once, like any key.
     fn clicked(&mut self, position: Vec2, engine: &mut Engine) {
         if self.is_playing() {
             self.playback.finish(&self.rules, &self.texts);
+            return;
+        }
+        if self.can_select_chip()
+            && let Some(target) = self.chips.selection.target_at(engine, position)
+        {
+            if let Some(number) = self.chips.selection.click(target) {
+                self.act(Action::Bet(number));
+            }
             return;
         }
         if let Some(key) = self.button_at(engine, position).map(|button| button.key) {
@@ -199,11 +222,18 @@ impl Game for BlackjackGame {
                 _ => {}
             }
         }
-        self.show(engine);
+        self.show(engine, seconds);
     }
 }
 
 impl BlackjackGame {
+    fn can_select_chip(&self) -> bool {
+        matches!(self.screen, Screen::Table)
+            && self.rules.phase() == Phase::Betting
+            && !self.rules.is_last_chance()
+            && !self.is_playing()
+    }
+
     /// A key on the welcome back screen: N starts a new game, any other key continues.
     fn welcome_back(&mut self, key: Key) {
         if letter(key) == 'N' {
@@ -255,6 +285,7 @@ impl BlackjackGame {
     /// Starts a new game for this player; it replaces the old save.
     fn new_game(&mut self, name: String) {
         let all_time = self.rules.all_time_stats().clone();
+        self.chips.selection.clear();
         self.rules = Blackjack::new(&name, all_time);
         self.playback = Playback::new(&self.rules);
         self.screen = Screen::Table;
@@ -350,6 +381,7 @@ impl BlackjackGame {
         // As when the save is loaded: without chips there is nothing to go on with.
         let data = Some(self.rules.save_data()).filter(|data| data.chips > 0);
         let all_time = self.rules.all_time_stats().clone();
+        self.chips.selection.clear();
         (self.rules, self.screen) = resume(data, all_time);
         self.has_save = matches!(self.screen, Screen::WelcomeBack);
         self.playback = Playback::new(&self.rules);
@@ -371,8 +403,23 @@ impl BlackjackGame {
     /// Sends an action to the rules, saves, and plays what happened. A refused action changes
     /// nothing; the player is told why.
     fn act(&mut self, action: Action) {
+        let previous_table = self.rules.table();
         match self.rules.apply(action) {
             Ok(events) => {
+                let table = self.rules.table();
+                if previous_table != table || matches!(action, Action::NewGame | Action::LastChance)
+                {
+                    self.chips.selection.clear();
+                } else if let Action::Bet(number) = action
+                    && events
+                        .iter()
+                        .any(|event| matches!(event, blackjack::rules::Event::BetPlaced { .. }))
+                {
+                    self.chips.selection.remember(number);
+                } else if matches!(action, Action::NextRound | Action::MoveDown(_)) {
+                    self.chips.selection.preselect(table, self.rules.chips());
+                }
+
                 // Saving comes first, so closing the window during the pauses loses nothing.
                 self.save();
                 self.result_time = 0.0;
@@ -412,22 +459,12 @@ impl BlackjackGame {
 
     /// Puts on the table what the player should see now: the furniture, every card, the texts
     /// and the buttons; the button under the mouse lights up.
-    fn show(&mut self, engine: &mut Engine) {
+    fn show(&mut self, engine: &mut Engine, seconds: f32) {
         engine.objects.clear();
         engine.objects.extend_from_slice(&self.furniture);
         // Every card where it is right now, on its place or on its way.
         let cards = self.playback.table_cards.objects(&self.cards);
         engine.objects.extend(cards);
-        if matches!(self.screen, Screen::Table)
-            && self.rules.phase() == Phase::Betting
-            && !self.rules.is_last_chance()
-            && !self.is_playing()
-        {
-            let chips = self.chips.objects();
-            engine.objects.extend(chips);
-            let bets = table::bets(self.rules.table());
-            engine.objects.extend(self.chips.value_objects(&chips, bets));
-        }
         let view = hud::View {
             screen: &self.screen,
             has_save: self.has_save,
@@ -441,6 +478,10 @@ impl BlackjackGame {
             .labels
             .extend(self.save_error.as_deref().map(hud::warning));
         self.buttons = hud.buttons;
+        if self.can_select_chip() {
+            self.chips.update(engine, seconds);
+            self.chips.draw(engine, table::bets(self.rules.table()));
+        }
         // Only where a click would press it: dimmed buttons and moving cards stay dark.
         if !self.is_playing()
             && let Some(mouse) = engine.mouse()

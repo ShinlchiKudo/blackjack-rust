@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, for example v0.1.0-alpha"
+        description: "Version, for example v0.2.0-alpha"
         required: true
 
 # Nothing more than reading the code, except where a job says so.
@@ -40,7 +40,7 @@ jobs:
       - name: Check the version
         run: |
           if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]]; then
-            echo "The version must look like v0.1.0-alpha or v1.0.0, not '$VERSION'"
+            echo "The version must look like v0.2.0-alpha or v1.0.0, not '$VERSION'"
             exit 1
           fi
       - name: Keep the line endings as they are (Git changes them on Windows)
@@ -87,6 +87,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+      - name: Prepare release notes and protect published tags
+        run: |
+          python3 .github/scripts/release_notes.py "$VERSION"
+          existing=$(git ls-remote --tags origin "refs/tags/$VERSION")
+          if [[ -n "$existing" ]]; then
+            echo "Tag $VERSION already exists. Choose a new version."
+            exit 1
+          fi
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
@@ -95,18 +104,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          cat > notes.md <<'EOF'
-          **Windows:** download the `windows` zip, unpack it and start `blackjack.exe`. Windows may warn about an unknown publisher: "More info", then "Run anyway".
-
-          **Linux:** download the `linux` zip, unpack it and start `blackjack`.
-
-          Keep the `assets` folder next to the program. Your game is saved in `Documents/Blackjack`, so it stays when you download a newer version. If the game closes by itself, please send the file `error.txt` that then lies next to the program.
-          EOF
+          for system in windows linux; do
+            test -s "BlackjackSimulator-$VERSION-$system.zip"
+          done
           # A version with a suffix like -alpha is marked as a pre-release.
           options=()
           if [[ "$VERSION" == *-* ]]; then
             options+=(--prerelease)
           fi
-          gh release create "$VERSION" BlackjackSimulator-*.zip \
+          gh release create "$VERSION" "BlackjackSimulator-$VERSION-windows.zip" "BlackjackSimulator-$VERSION-linux.zip" \
             --target "$GITHUB_SHA" --title "Blackjack Simulator $VERSION" \
             --notes-file notes.md "${options[@]}"
