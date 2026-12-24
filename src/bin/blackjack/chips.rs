@@ -4,6 +4,7 @@ mod motion;
 
 use loadoutlab_engine::glam::{Mat4, Vec2, Vec3};
 use loadoutlab_engine::{Engine, MeshId, Object, Pose, TextureId};
+pub(crate) use motion::FLIGHT;
 use motion::{Motion, State};
 
 use crate::{assets, layout};
@@ -81,6 +82,8 @@ fn chip_entry(eye: Vec3, floor: Vec3, pose: Pose) -> Option<f32> {
 pub(super) struct Selection {
     slot: Option<usize>,
     motions: [Motion; 5],
+    /// True during a round: the chosen chip lies on the oval, the others are out of sight.
+    pub(super) in_round: bool,
 }
 
 impl Default for Selection {
@@ -88,6 +91,7 @@ impl Default for Selection {
         Self {
             slot: None,
             motions: std::array::from_fn(|i| Motion::resting(i, false)),
+            in_round: false,
         }
     }
 }
@@ -95,10 +99,17 @@ impl Default for Selection {
 impl Selection {
     pub(super) fn clear(&mut self) {
         *self = Self::default();
+        self.motions = std::array::from_fn(Motion::away);
     }
 
     fn update(&mut self, hover: Option<Target>, seconds: f32) {
         for (i, motion) in self.motions.iter_mut().enumerate() {
+            if self.in_round {
+                let chosen = self.slot == Some(i);
+                let state = if chosen { State::Placed } else { State::Away };
+                motion.update(i, state, seconds);
+                continue;
+            }
             let state = if self.slot == Some(i) {
                 State::Selected
             } else if hover == Some(Target::Chip(i)) {
@@ -108,6 +119,17 @@ impl Selection {
             };
             motion.update(i, state, seconds);
         }
+    }
+
+    /// Every chip jumps to where it is going, as the cards do.
+    pub(super) fn finish(&mut self) {
+        self.update(None, f32::INFINITY);
+    }
+
+    /// No chip is chosen and all five stay away: the last chance is not one of their bets.
+    pub(super) fn sit_out(&mut self) {
+        self.slot = None;
+        self.in_round = true;
     }
 
     fn chip_at(&self, floor: Vec3) -> Option<usize> {
@@ -169,16 +191,17 @@ impl Selection {
 
     /// The table's bets are sorted from smallest to largest.
     pub(super) fn preselect(&mut self, table: u32, balance: u32) {
+        self.in_round = false;
         if let Some(last) = self.slot {
             let bets = blackjack::table::bets(table);
             self.slot = bets[..=last].iter().rposition(|&bet| bet <= balance);
         }
-        self.motions = std::array::from_fn(|i| Motion::resting(i, self.slot == Some(i)));
     }
 
-    /// Remember the original stake even if the player later doubles or splits.
-    pub(super) fn remember(&mut self, number: usize) {
+    /// The bet is accepted. Its original stake counts even if the player later doubles or splits.
+    pub(super) fn place(&mut self, number: usize) {
         self.slot = Some(number - 1);
+        self.in_round = true;
     }
 }
 
@@ -237,9 +260,11 @@ impl Chips {
         values
     }
 
-    pub(super) fn update(&mut self, engine: &Engine, seconds: f32) {
+    /// `reacts` is false while the chips only lie there, for example behind a menu.
+    pub(super) fn update(&mut self, engine: &Engine, seconds: f32, reacts: bool) {
         let hover = engine
             .mouse()
+            .filter(|_| reacts)
             .and_then(|point| self.selection.target_at(engine, point));
         self.selection.update(hover, seconds);
     }
@@ -330,14 +355,39 @@ mod tests {
     }
 
     #[test]
-    fn automatic_selection_is_already_upright_and_stays_still() {
+    fn automatic_selection_slides_in_upright_and_stays_still() {
         let mut s = Selection::default();
-        s.remember(4);
+        s.place(4);
+        s.finish();
         s.preselect(1, 150);
         let expected = Motion::resting(2, true).pose;
+        for _ in 0..50 {
+            s.update(None, 0.01);
+            let rotation = s.motions[2].pose.rotation;
+            assert!(rotation.dot(expected.rotation).abs() > 0.99999);
+        }
         assert_eq!(s.motions[2].pose, expected);
+        // The chip of the last bet is back in its slot, together with the other three.
+        for i in [0, 1, 3, 4] {
+            assert_eq!(s.motions[i].pose, Motion::resting(i, false).pose);
+        }
         s.update(Some(Target::Chip(2)), 0.32);
         assert_eq!(s.motions[2].pose, expected);
+    }
+
+    #[test]
+    fn a_round_keeps_one_chip_on_the_oval_and_hides_the_others() {
+        let mut s = Selection::default();
+        s.place(3);
+        s.finish();
+        assert!(inside_oval(s.motions[2].pose.position));
+        for i in [0, 1, 3, 4] {
+            assert!(s.motions[i].pose.position.z > 0.25);
+        }
+        s.sit_out();
+        s.finish();
+        assert!(s.motions.iter().all(|m| m.pose.position.z > 0.25));
+        assert_eq!(s.confirmed(), None);
     }
 
     #[test]
@@ -387,7 +437,7 @@ mod tests {
     #[test]
     fn preselection_never_increases_the_stake() {
         let mut s = Selection::default();
-        s.remember(4);
+        s.place(4);
         s.preselect(1, 1000);
         assert_eq!(s.confirmed(), Some(4));
         s.preselect(1, 150);

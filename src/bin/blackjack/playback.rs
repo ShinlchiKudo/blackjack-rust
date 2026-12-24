@@ -15,6 +15,7 @@ use blackjack::rules::{Blackjack, Event, Phase};
 use blackjack::stats::Stats;
 use loadoutlab_engine::Texts;
 
+use crate::chips::FLIGHT;
 use crate::table_cards::{Place, TableCards};
 
 /// How fast everything moves: 1 is normal speed. The speed setting will change it.
@@ -137,6 +138,13 @@ impl Playback {
         self.shown.messages.clear();
         self.waiting.extend(events);
         self.pause = 0.0;
+        // The chip lands on the oval first. The last chance has no flying chip yet.
+        if let Some(Event::BetPlaced {
+            last_chance: false, ..
+        }) = self.waiting.front()
+        {
+            self.pause = FLIGHT;
+        }
     }
 
     /// Lets time pass: moves the cards and the numbers, and shows the next events when their

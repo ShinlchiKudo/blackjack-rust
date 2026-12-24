@@ -34,7 +34,7 @@ cargo run --release --bin blackjack-console
 
 The graphic version starts with `cargo run --release`. Both versions share the same save. The action buttons appear at the bottom left, with settings, tables, quit and statistics at the top right.
 
-Click a chip to select it. It rises and spins once. Click it again, click its original spot or click the gold oval to bet. Click bare cloth to cancel. You can change or confirm your selection during the spin. The next round at the same table starts with the previous bet or the next smaller affordable bet already raised. During card and result playback, a click skips ahead.
+Click a chip to select it. It rises and spins once. Click it again, click its original spot or click the gold oval to bet. Click bare cloth to cancel. You can change or confirm your selection during the spin. The chosen chip flies to the gold oval and the other four slide away. All five return for the next round. At the same table, the previous bet or the next smaller affordable bet comes back already raised. During chip, card and result playback, a click skips ahead.
 
 To compare the chip lettering and card details without opening a save, run `cargo run -- --preview-chips`. The preview starts at table 10. Either horizontal arrow switches between tables 1 and 10. Esc closes the window.
 
@@ -134,6 +134,15 @@ The card images in `assets/cards/` are not covered by this license: all rights r
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### v0.3.0-alpha
+
+- The chosen chip flies to the gold oval in a short arc and lands flat. The other four slide out of view. The first card follows after the landing.
+- All five chips slide back in for the next round. The previous bet or the next smaller affordable bet returns already raised. After a table change they come back with the new values.
+- The chips stay on the table during the round and behind menus, where they don't react to the mouse.
+- The next round starts half a second after the result instead of three seconds.
+- A click or key press during the flight finishes the chips and cards at once.
+- The "Bet" label appears together with the cards, so it no longer covers the chips.
 
 ### v0.2.0-alpha
 

@@ -427,10 +427,11 @@ fn hand_labels(engine: &Engine, shown: &Shown, texts: &Texts) -> Vec<Label> {
             _ => WHITE,
         };
         let cards = hand.hand.cards().len();
-        if cards > 0 {
-            let last_card = layout::player_card(count, index, cards - 1);
-            labels.push(total_label(engine, hand.hand.total(), last_card, color));
+        if cards == 0 {
+            continue;
         }
+        let last_card = layout::player_card(count, index, cards - 1);
+        labels.push(total_label(engine, hand.hand.total(), last_card, color));
         let text = match &hand.result {
             Some(result) => result.clone(),
             None => texts.with("bet", &[("bet", hand.bet.into())]),

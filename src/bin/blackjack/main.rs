@@ -34,7 +34,7 @@ const FONT: &str = "fonts/Fredoka-Medium.ttf";
 const LANGUAGE: &str = "lang/en.ftl";
 
 /// How long a result stays on the table before the next round starts by itself, in seconds.
-const RESULT_TIME: f32 = 3.0;
+const RESULT_TIME: f32 = 0.5;
 
 /// The longest name the player can type, in characters.
 const NAME_LENGTH: usize = 16;
@@ -101,6 +101,8 @@ struct BlackjackGame {
     cards: Cards,
     /// The shared shape and five betting textures.
     chips: Chips,
+    /// The table whose bets stand on the chips; it doesn't change during a round.
+    chip_table: u32,
     /// The table top, the shoe and the discard pile; they never move.
     furniture: Vec<Object>,
     /// What the player has seen so far, and the events still to come.
@@ -137,6 +139,7 @@ impl Game for BlackjackGame {
             texts,
             cards,
             chips,
+            chip_table: 1,
             furniture,
             playback,
             result_time: 0.0,
@@ -189,6 +192,7 @@ impl Game for BlackjackGame {
     fn clicked(&mut self, position: Vec2, engine: &mut Engine) {
         if self.is_playing() {
             self.playback.finish(&self.rules, &self.texts);
+            self.chips.selection.finish();
             return;
         }
         if self.can_select_chip()
@@ -243,6 +247,7 @@ impl BlackjackGame {
         } else {
             // Saved once at the start, as in the console version.
             self.save();
+            self.chips.selection.clear();
             self.screen = Screen::Table;
         }
     }
@@ -299,6 +304,7 @@ impl BlackjackGame {
         // While events are still playing, any key just shows the rest of them at once.
         if self.playback.is_running() {
             self.playback.finish(&self.rules, &self.texts);
+            self.chips.selection.finish();
             return;
         }
         // Esc and Q work whatever the rules wait for: the settings, and leaving the table.
@@ -407,17 +413,25 @@ impl BlackjackGame {
         match self.rules.apply(action) {
             Ok(events) => {
                 let table = self.rules.table();
-                if previous_table != table || matches!(action, Action::NewGame | Action::LastChance)
-                {
+                // The rules can also move the player at the end of a round. The bet is still on
+                // the table then, so only a move the player chose starts with new chips.
+                let moved = previous_table != table
+                    && matches!(action, Action::ChangeTable(_) | Action::MoveDown(_));
+                if moved || matches!(action, Action::NewGame | Action::LastChance) {
                     self.chips.selection.clear();
                 } else if let Action::Bet(number) = action
                     && events
                         .iter()
                         .any(|event| matches!(event, blackjack::rules::Event::BetPlaced { .. }))
                 {
-                    self.chips.selection.remember(number);
+                    self.chips.selection.place(number);
                 } else if matches!(action, Action::NextRound | Action::MoveDown(_)) {
                     self.chips.selection.preselect(table, self.rules.chips());
+                }
+
+                // All-in is not one of the five bets, so their chips stay away.
+                if action == Action::LastChance || self.rules.is_last_chance() {
+                    self.chips.selection.sit_out();
                 }
 
                 // Saving comes first, so closing the window during the pauses loses nothing.
@@ -478,9 +492,14 @@ impl BlackjackGame {
             .labels
             .extend(self.save_error.as_deref().map(hud::warning));
         self.buttons = hud.buttons;
-        if self.can_select_chip() {
-            self.chips.update(engine, seconds);
-            self.chips.draw(engine, table::bets(self.rules.table()));
+        if !self.chips.selection.in_round {
+            self.chip_table = self.rules.table();
+        }
+        // The start screens show an empty table. In the menus the chips stay where they are.
+        if !matches!(self.screen, Screen::WelcomeBack | Screen::NameEntry { .. }) {
+            let reacts = self.can_select_chip();
+            self.chips.update(engine, seconds, reacts);
+            self.chips.draw(engine, table::bets(self.chip_table));
         }
         // Only where a click would press it: dimmed buttons and moving cards stay dark.
         if !self.is_playing()
