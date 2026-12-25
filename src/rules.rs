@@ -24,7 +24,7 @@ pub const MAX_HANDS: usize = 4;
 /// What the game is waiting for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Phase {
-    /// A bet (1 to 5), a table change, or Last chance below 20 chips.
+    /// A bet (1 to 5), all-in, or a table change. Below 20 chips only all-in is left.
     Betting,
     /// The player can't pay the smallest bet of their table: move to `target`?
     MoveDownOffer { target: u32 },
@@ -43,8 +43,8 @@ pub enum Phase {
 pub enum Action {
     /// One of the 5 bets of the current table (1 to 5).
     Bet(usize),
-    /// All-in below table 1's smallest bet.
-    LastChance,
+    /// All chips at once, also above the highest bet of the table.
+    AllIn,
     ChangeTable(u32),
     /// Answer to the move-down question.
     MoveDown(bool),
@@ -109,7 +109,7 @@ impl PlayerHand {
 pub enum Event {
     /// The cut card was reached; the shoe was shuffled before this round.
     Reshuffled,
-    BetPlaced { bet: u32, chips_left: u32, last_chance: bool },
+    BetPlaced { bet: u32, chips_left: u32, all_in: bool },
     /// Two cards each; only the dealer's first card is visible.
     Dealt { player: Hand, dealer_up: Card },
     /// The dealer shows an Ace, but the chips are not enough for insurance.
@@ -236,7 +236,7 @@ impl Blackjack {
         matches!(self.phase, Phase::Insurance { .. } | Phase::PlayerTurn { .. })
     }
 
-    /// Below table 1's smallest bet the only bet is Last chance (all-in at table 1).
+    /// Last chance: below table 1's smallest bet the only bet is all-in (at table 1).
     pub fn is_last_chance(&self) -> bool {
         self.phase == Phase::Betting && self.chips < table::smallest_bet(1)
     }
@@ -296,7 +296,7 @@ impl Blackjack {
         let mut events = Vec::new();
         match (self.phase, action) {
             (Phase::Betting, Action::Bet(n)) => self.bet(n, &mut events)?,
-            (Phase::Betting, Action::LastChance) => self.last_chance(&mut events)?,
+            (Phase::Betting, Action::AllIn) => self.all_in(&mut events),
             (Phase::Betting, Action::ChangeTable(t)) => self.change_table(t)?,
             (Phase::MoveDownOffer { target }, Action::MoveDown(yes)) => {
                 self.move_down(target, yes, &mut events)
@@ -338,13 +338,12 @@ impl Blackjack {
         Ok(())
     }
 
-    fn last_chance(&mut self, events: &mut Vec<Event>) -> Result<(), ActionError> {
-        if !self.is_last_chance() || self.chips == 0 {
-            return Err(ActionError::Invalid);
+    /// Bets everything. The player stays at their table; only the last chance is at table 1.
+    fn all_in(&mut self, events: &mut Vec<Event>) {
+        if self.is_last_chance() {
+            self.table = 1;
         }
-        self.table = 1;
         self.place_bet(self.chips, true, events);
-        Ok(())
     }
 
     fn change_table(&mut self, table: u32) -> Result<(), ActionError> {
@@ -394,13 +393,13 @@ impl Blackjack {
 
     /// Takes the bet, deals player, dealer, player, dealer and goes on with
     /// insurance or the Blackjack check.
-    fn place_bet(&mut self, bet: u32, last_chance: bool, events: &mut Vec<Event>) {
+    fn place_bet(&mut self, bet: u32, all_in: bool, events: &mut Vec<Event>) {
         self.round_start_chips = self.chips;
         self.chips -= bet;
         events.push(Event::BetPlaced {
             bet,
             chips_left: self.chips,
-            last_chance,
+            all_in,
         });
 
         let mut player = PlayerHand::new(bet);
@@ -961,11 +960,46 @@ mod tests {
         assert!(g.is_last_chance());
         assert_eq!(g.apply(Action::Bet(1)), Err(ActionError::NotEnoughChips));
 
-        let events = g.apply(Action::LastChance).unwrap();
-        assert!(events.contains(&Event::BetPlaced { bet: 10, chips_left: 0, last_chance: true }));
+        let events = g.apply(Action::AllIn).unwrap();
+        assert!(events.contains(&Event::BetPlaced { bet: 10, chips_left: 0, all_in: true }));
         assert_eq!(g.table(), 1);
         g.apply(Action::Stand).unwrap();
         assert_eq!(g.chips(), 20);
+    }
+
+    #[test]
+    fn all_in_bets_more_than_the_table_allows_and_keeps_the_table() {
+        // Table 2 ends at 600 chips.
+        let mut g = game_at(5050, 2, 5, &[Ten, Ten, Nine, Eight]);
+        let events = g.apply(Action::AllIn).unwrap();
+        assert!(events.contains(&Event::BetPlaced { bet: 5050, chips_left: 0, all_in: true }));
+        // Nothing is left for a second bet.
+        assert!(!g.can_double() && !g.can_split());
+        g.apply(Action::Stand).unwrap();
+        assert_eq!((g.chips(), g.table(), g.highest_table()), (10_100, 2, 10));
+        assert_eq!(g.phase(), Phase::RoundOver);
+    }
+
+    #[test]
+    fn a_lost_all_in_is_game_over() {
+        let mut g = game(1000, &[Ten, Ten, Eight, Nine]);
+        g.apply(Action::AllIn).unwrap();
+        // Only before a round.
+        assert_eq!(g.apply(Action::AllIn), Err(ActionError::WrongPhase));
+        g.apply(Action::Stand).unwrap();
+        assert_eq!((g.chips(), g.phase()), (0, Phase::GameOver));
+    }
+
+    #[test]
+    fn all_in_works_at_a_table_that_is_too_expensive() {
+        // 50 chips at table 3 (smallest bet 60): the player stays there and bets them all.
+        let mut g = game_at(50, 3, 3, &[Ten, Ace, Nine, Eight]);
+        g.apply(Action::Bet(1)).unwrap();
+        g.apply(Action::MoveDown(false)).unwrap();
+        // The dealer shows an Ace, but nothing is left for insurance.
+        let events = g.apply(Action::AllIn).unwrap();
+        assert!(events.contains(&Event::InsuranceNotAffordable));
+        assert_eq!((g.table(), g.phase()), (3, Phase::PlayerTurn { hand: 0 }));
     }
 
     #[test]

@@ -6,13 +6,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod camera;
 mod cards;
 mod chips;
 mod hud;
+mod keys;
 mod layout;
+mod menu;
 mod playback;
 mod preview;
+mod settings;
+mod settings_menu;
 mod table_cards;
+mod texts;
 
 use std::{env, fs, panic};
 
@@ -21,19 +27,25 @@ use blackjack::save::SaveData;
 use blackjack::stats::Stats;
 use blackjack::{save, table};
 use loadoutlab_engine::glam::Vec2;
-use loadoutlab_engine::{Engine, Game, Key, Object, Texts};
+use loadoutlab_engine::{Engine, Game, Key, Object, WindowMode};
 
+use camera::Camera;
 use cards::Cards;
 use chips::Chips;
+use chips::special::Ready;
+use hud::{Click, Hud, Place};
+use keys::{Command, YES, upper_case};
+use menu::{MenuItem, TableItem};
 use playback::Playback;
+use settings::Settings;
+use settings_menu::{KeyRow, Row, SettingsMenu};
+use texts::Texts;
 
 /// The font of all texts, in the `assets` folder.
 const FONT: &str = "fonts/Fredoka-Medium.ttf";
 
-/// All texts in English, in the `assets` folder.
-const LANGUAGE: &str = "lang/en.ftl";
-
-/// How long a result stays on the table before the next round starts by itself, in seconds.
+/// How long a result stays on the table before the next round starts by itself, in seconds at
+/// normal speed. After a push it can take longer (see `Playback::push_is_read`).
 const RESULT_TIME: f32 = 0.5;
 
 /// The longest name the player can type, in characters.
@@ -67,34 +79,67 @@ fn note_crashes() {
 /// What the player looks at, and so what the keys do. At the table the rules' phase decides
 /// the rest.
 enum Screen {
-    /// The game found a save: "Welcome back Flo! You have 2340 chips."
-    WelcomeBack,
+    /// The main menu: the table seen from the outside, and the buttons beside it.
+    MainMenu,
     /// The player types their name; `name` is what is typed so far.
     NameEntry { name: String },
     /// The table: bets, cards and the questions of the rules.
     Table,
-    /// The opened tables to choose from (T in the bet menu).
+    /// The menu at the table (Esc): resume, settings, statistics, quit.
+    TableMenu,
+    /// The opened tables to choose from.
     TableChoice,
-    /// Both statistics side by side (I in the bet menu, or Statistics in the settings).
-    /// Back leads to the settings when they were opened from there, otherwise to the table.
-    Statistics { from_settings: bool },
-    /// The settings (Esc or the button at the top right). For now they only lead to the
-    /// statistics; the rest of the settings comes later.
+    /// Both statistics side by side. Any key leads back to where they were opened.
+    Statistics { from: Origin },
+    /// The settings, from the menu at the table or from Options in the main menu.
     Settings,
-    /// "Leave the table?": to the main menu (the welcome back screen for now) or to the
-    /// desktop.
-    QuitQuestion,
+    /// The page of the settings with the keys.
+    Keys,
+    /// "Leave the table?": to the main menu or to the desktop. Any other key leads back.
+    QuitQuestion { from: Origin },
+}
+
+/// Where the statistics or the quit question were opened.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Origin {
+    /// At the table, with their key.
+    Table,
+    /// In the menu at the table.
+    TableMenu,
+    /// In the main menu.
+    MainMenu,
+}
+
+impl Origin {
+    /// The screen to go back to.
+    fn screen(self) -> Screen {
+        match self {
+            Origin::Table => Screen::Table,
+            Origin::TableMenu => Screen::TableMenu,
+            Origin::MainMenu => Screen::MainMenu,
+        }
+    }
 }
 
 /// The graphic game: the rules and everything needed to show them.
 struct BlackjackGame {
     /// The whole game: chips, tables, cards and what it waits for (the `blackjack` library).
-    /// Before a name is typed it is an empty game that is neither shown nor saved.
+    /// Without a save it is an empty game in the main menu that is neither shown nor saved.
     rules: Blackjack,
     /// What the player looks at.
     screen: Screen,
-    /// True when the game started with a save; then Esc leads from the name entry back to it.
+    /// Where the player sees the table from.
+    camera: Camera,
+    /// True when the main menu has a save to continue.
     has_save: bool,
+    /// The chosen button of the main menu. The mouse and the keys share it.
+    menu_choice: MenuItem,
+    /// The chosen button of the menu at the table.
+    table_menu_choice: TableItem,
+    /// Where the mouse was in the last frame: a mouse that rests chooses nothing.
+    last_mouse: Option<Vec2>,
+    /// The settings, and what the player changes in them.
+    settings: SettingsMenu,
     /// Everything the game says.
     texts: Texts,
     /// The card images and the shape of a card.
@@ -107,6 +152,8 @@ struct BlackjackGame {
     furniture: Vec<Object>,
     /// What the player has seen so far, and the events still to come.
     playback: Playback,
+    /// True while the game asks whether the player really wants to go all-in.
+    asks_all_in: bool,
     /// How long the result has been on the table, in seconds.
     result_time: f32,
     /// What went wrong when the game was last saved.
@@ -116,32 +163,42 @@ struct BlackjackGame {
 }
 
 impl Game for BlackjackGame {
-    /// Sets the camera, loads the font, the texts and the card images, and greets the player:
-    /// with their save, or with the name entry.
+    /// The window as the player chose it in the settings.
+    fn window() -> WindowMode {
+        Settings::load().window()
+    }
+
+    /// Loads the font, the texts and the images, looks for a save and opens the main menu.
     fn start(engine: &mut Engine) -> Self {
-        engine.set_camera(layout::CAMERA_EYE, layout::CAMERA_TARGET);
         engine
             .load_font(assets::path(FONT))
             .unwrap_or_else(|error| panic!("could not load {FONT}: {error}"));
-        let texts = Texts::load(assets::path(LANGUAGE))
-            .unwrap_or_else(|error| panic!("could not load {LANGUAGE}: {error}"));
+        let settings = Settings::load();
+        let texts = Texts::load(settings.language, &settings.keys);
         let cards = Cards::load(engine);
         let chips = Chips::load(engine);
         let furniture = layout::furniture(engine, &cards);
         // The same save as the console version.
-        let (rules, screen) = resume(save::load(), save::load_all_time());
-        let has_save = matches!(screen, Screen::WelcomeBack);
-        let playback = Playback::new(&rules);
+        let data = save::load();
+        let has_save = data.is_some();
+        let rules = game_from(data, save::load_all_time());
+        let playback = Playback::for_menu(&rules);
         BlackjackGame {
             rules,
-            screen,
+            screen: Screen::MainMenu,
+            camera: Camera::outside(),
             has_save,
+            menu_choice: MenuItem::first(has_save),
+            table_menu_choice: TableItem::Resume,
+            last_mouse: None,
+            settings: SettingsMenu::new(settings),
             texts,
             cards,
             chips,
             chip_table: 1,
             furniture,
             playback,
+            asks_all_in: false,
             result_time: 0.0,
             save_error: None,
             buttons: Vec::new(),
@@ -165,34 +222,46 @@ impl Game for BlackjackGame {
                 _ => {}
             }
         }
-        // Arrow keys must never answer a prompt or leave a menu.
-        if matches!(key, Key::ArrowLeft | Key::ArrowRight) {
+        let arrow = matches!(
+            key,
+            Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
+        );
+        // Where they don't choose anything, arrow keys must never answer a prompt or leave a
+        // menu. They only end the glide of the picture, as every key does.
+        let arrows_choose = matches!(
+            self.screen,
+            Screen::MainMenu | Screen::TableMenu | Screen::Settings | Screen::Keys
+        );
+        if arrow && !self.camera.is_moving() && !arrows_choose {
+            return;
+        }
+        // While something is still playing, a key just shows the end of it at once.
+        if self.is_playing() {
+            self.skip();
             return;
         }
         match self.screen {
-            Screen::WelcomeBack => self.welcome_back(key),
+            Screen::MainMenu => self.main_menu(key, engine),
             Screen::NameEntry { .. } => self.type_name(key),
-            Screen::Table => self.at_table(key, engine),
+            Screen::Table => self.at_table(key),
+            Screen::TableMenu => self.table_menu(key, engine),
             Screen::TableChoice => self.choose_table(key),
-            // Any key goes back to where the statistics were opened.
-            Screen::Statistics { from_settings } => {
-                self.screen = if from_settings {
-                    Screen::Settings
-                } else {
-                    Screen::Table
-                };
-            }
-            Screen::Settings => self.settings(key),
-            Screen::QuitQuestion => self.quit_question(key, engine),
+            Screen::Statistics { from } => self.screen = from.screen(),
+            Screen::Settings => self.in_settings(key, engine),
+            Screen::Keys => self.choose_keys(key),
+            Screen::QuitQuestion { from } => self.quit_question(key, from, engine),
         }
     }
 
     /// Screen buttons take priority over objects on the table.
-    /// Only while things move at the table, any click shows the rest at once, like any key.
+    /// Only while something is playing, any click shows the end of it at once, like any key.
     fn clicked(&mut self, position: Vec2, engine: &mut Engine) {
         if self.is_playing() {
-            self.playback.finish(&self.rules, &self.texts);
-            self.chips.selection.finish();
+            self.skip();
+            return;
+        }
+        if let Some(key) = self.special_chip_at(engine, position) {
+            self.key_pressed(key, engine);
             return;
         }
         if self.can_select_chip()
@@ -203,27 +272,46 @@ impl Game for BlackjackGame {
             }
             return;
         }
-        if let Some(key) = self.button_at(engine, position).map(|button| button.key) {
-            self.key_pressed(key, engine);
+        match self.button_at(engine, position).map(|button| button.click) {
+            Some(Click::Key(key)) => self.key_pressed(key, engine),
+            Some(Click::Item(item)) => self.choose(item, engine),
+            Some(Click::TableItem(item)) => self.choose_at_table(item, engine),
+            Some(Click::Row(row)) => self.press_row(row, engine),
+            Some(Click::Step(row, right)) => self.settings.step(row, right),
+            Some(Click::Slider) => {
+                self.settings.row = Row::Speed;
+                self.settings.drags_speed = true;
+                self.settings.draft.speed = hud::speed_at(position, self.is_outside());
+            }
+            Some(Click::KeyRow(row)) => self.settings.press_key_row(row),
+            None => {}
         }
     }
 
-    /// Plays the next events, goes on where the game needs no key, and shows the screen.
+    /// Moves the picture, plays the next events, goes on where the game needs no key, and
+    /// shows the screen.
     fn update(&mut self, seconds: f32, engine: &mut Engine) {
-        self.playback.update(seconds, &self.rules, &self.texts);
-        // Only at the table the game goes on by itself, never behind the start or a menu.
-        if matches!(self.screen, Screen::Table) && !self.playback.is_running() {
-            match self.rules.phase() {
-                // The result stays for a moment, then the next round starts.
-                Phase::RoundOver => {
-                    self.result_time += seconds;
-                    if self.result_time >= RESULT_TIME {
-                        self.act(Action::NextRound);
-                    }
-                }
-                // Not even enough chips for the smallest bet: all-in, there is no choice.
-                Phase::Betting if self.rules.is_last_chance() => self.act(Action::LastChance),
-                _ => {}
+        self.camera.update(seconds);
+        let (eye, target) = self.camera.view();
+        engine.set_camera(eye, target);
+        self.drag_speed(engine);
+        let speed = self.settings.current.pace();
+        self.playback.speed = speed;
+        self.chips.selection.speed = speed;
+        if self.is_outside() {
+            self.playback.move_in_menu(seconds);
+        } else {
+            self.playback.update(seconds, &self.rules, &self.texts);
+        }
+        // Only at the table the game goes on by itself, never behind a menu.
+        if matches!(self.screen, Screen::Table)
+            && !self.playback.is_running()
+            && self.rules.phase() == Phase::RoundOver
+        {
+            // The result stays for a moment, then the next round starts.
+            self.result_time += seconds * speed;
+            if self.result_time >= RESULT_TIME && self.playback.push_is_read() {
+                self.act(Action::NextRound);
             }
         }
         self.show(engine, seconds);
@@ -231,25 +319,150 @@ impl Game for BlackjackGame {
 }
 
 impl BlackjackGame {
+    /// True for the main menu and the screens it leads to: the table is only decoration there.
+    fn is_outside(&self) -> bool {
+        match self.screen {
+            Screen::MainMenu | Screen::NameEntry { .. } => true,
+            Screen::Statistics { from } => from == Origin::MainMenu,
+            Screen::Settings | Screen::Keys => self.settings.from_menu,
+            Screen::Table
+            | Screen::TableMenu
+            | Screen::TableChoice
+            | Screen::QuitQuestion { .. } => false,
+        }
+    }
+
+    /// The key of this command, as the player has set it.
+    fn key(&self, command: Command) -> Key {
+        Key::Char(self.settings.current.keys.letter(command))
+    }
+
+    /// The command this key gives, if it is one of the keys from the settings.
+    fn command(&self, key: Key) -> Option<Command> {
+        self.settings.current.keys.command(letter(key))
+    }
+
     fn can_select_chip(&self) -> bool {
         matches!(self.screen, Screen::Table)
             && self.rules.phase() == Phase::Betting
             && !self.rules.is_last_chance()
+            && !self.asks_all_in
             && !self.is_playing()
     }
 
-    /// A key on the welcome back screen: N starts a new game, any other key continues.
-    fn welcome_back(&mut self, key: Key) {
-        if letter(key) == 'N' {
-            self.screen = Screen::NameEntry {
-                name: String::new(),
-            };
-        } else {
-            // Saved once at the start, as in the console version.
-            self.save();
-            self.chips.selection.clear();
-            self.screen = Screen::Table;
+    /// The special chip at this point of the screen, as the key a click on it stands for: the
+    /// all-in for the gold one, yes for the purple one while the dealer offers insurance.
+    fn special_chip_at(&self, engine: &Engine, point: Vec2) -> Option<Key> {
+        if !matches!(self.screen, Screen::Table) || self.is_playing() {
+            return None;
         }
+        match self.rules.phase() {
+            // A quick second click must not answer the question before it was read.
+            Phase::Betting if !self.asks_all_in && self.playback.gold.is_at(engine, point) => {
+                Some(self.key(Command::AllIn))
+            }
+            Phase::Insurance { .. } if self.playback.purple.is_at(engine, point) => {
+                Some(Key::Char(YES))
+            }
+            _ => None,
+        }
+    }
+
+    /// Lays the gold and the purple chip ready: raised with their number while the game offers
+    /// them, a little lifted under the mouse.
+    fn lay_special_chips(&mut self, engine: &Engine) {
+        let phase = self.rules.phase();
+        let settled = !self.is_outside() && !self.camera.is_moving() && !self.playback.is_running();
+        let hovered = engine
+            .mouse()
+            .and_then(|mouse| self.special_chip_at(engine, mouse));
+        // At the last chance the all-in is the only bet, so it is offered without a question.
+        let gold = if self.asks_all_in || settled && self.rules.is_last_chance() {
+            Ready::Offered(self.rules.chips())
+        } else if hovered == Some(self.key(Command::AllIn)) {
+            Ready::Hover
+        } else {
+            Ready::Flat
+        };
+        let purple = match phase {
+            Phase::Insurance { cost } if settled => Ready::Offered(cost),
+            _ => Ready::Flat,
+        };
+        self.playback.gold.wait(gold);
+        self.playback.purple.wait(purple);
+    }
+
+    /// A key in the main menu: Up and Down go through the buttons, Enter presses the chosen
+    /// one. Esc does nothing, so nobody closes the game by accident.
+    fn main_menu(&mut self, key: Key, engine: &mut Engine) {
+        match key {
+            Key::ArrowUp | Key::ArrowDown => {
+                let down = key == Key::ArrowDown;
+                self.menu_choice = self.menu_choice.next(down, self.has_save);
+            }
+            Key::Enter => self.choose(self.menu_choice, engine),
+            _ => {}
+        }
+    }
+
+    /// Presses a button of the main menu. The dimmed ones do nothing.
+    fn choose(&mut self, item: MenuItem, engine: &mut Engine) {
+        if !item.is_possible(self.has_save) {
+            return;
+        }
+        self.menu_choice = item;
+        match item {
+            MenuItem::Continue => {
+                // Saved once at the start, as in the console version.
+                self.save();
+                self.sit_down();
+            }
+            MenuItem::NewGame => {
+                self.screen = Screen::NameEntry {
+                    name: String::new(),
+                };
+            }
+            MenuItem::Options => self.open_settings(engine),
+            MenuItem::Statistics => {
+                self.screen = Screen::Statistics {
+                    from: Origin::MainMenu,
+                };
+            }
+            // Everything is saved already, so there is nothing to ask.
+            MenuItem::Quit => engine.close(),
+        }
+    }
+
+    /// A key in the menu at the table: Up, Down and Enter as in the main menu, Esc goes back to
+    /// the table.
+    fn table_menu(&mut self, key: Key, engine: &mut Engine) {
+        match key {
+            Key::ArrowUp | Key::ArrowDown => {
+                self.table_menu_choice = self.table_menu_choice.next(key == Key::ArrowDown);
+            }
+            Key::Enter => self.choose_at_table(self.table_menu_choice, engine),
+            Key::Escape => self.screen = Screen::Table,
+            _ => {}
+        }
+    }
+
+    /// Presses a button of the menu at the table.
+    fn choose_at_table(&mut self, item: TableItem, engine: &Engine) {
+        self.table_menu_choice = item;
+        let from = Origin::TableMenu;
+        match item {
+            TableItem::Resume => self.screen = Screen::Table,
+            TableItem::Settings => self.open_settings(engine),
+            TableItem::Statistics => self.screen = Screen::Statistics { from },
+            TableItem::Quit => self.screen = Screen::QuitQuestion { from },
+        }
+    }
+
+    /// From the main menu to the table. The picture glides to the seat while the dealer
+    /// collects the decoration.
+    fn sit_down(&mut self) {
+        self.screen = Screen::Table;
+        self.camera.sit_down();
     }
 
     /// A key in the name entry: letters type, Backspace deletes, Enter starts the game.
@@ -259,7 +472,7 @@ impl BlackjackGame {
         };
         match key {
             Key::Char(c) if !c.is_control() && name.chars().count() < NAME_LENGTH => name.push(c),
-            Key::Char(_) | Key::ArrowLeft | Key::ArrowRight => {}
+            Key::Char(_) | Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {}
             Key::Backspace => {
                 name.pop();
             }
@@ -270,77 +483,108 @@ impl BlackjackGame {
                     self.new_game(name);
                 }
             }
-            // Back to the save, so a slip on N costs nothing; it stays until a name is in.
-            Key::Escape if self.has_save => self.screen = Screen::WelcomeBack,
-            Key::Escape => {}
+            // A slip on "New game" costs nothing: a save stays until a name is in.
+            Key::Escape => self.screen = Screen::MainMenu,
         }
     }
 
-    /// True while the table still shows events: then any key or click shows the rest at once.
+    /// True while the picture glides or the table still shows events: then any key or click
+    /// shows the end of it at once.
     fn is_playing(&self) -> bool {
-        matches!(self.screen, Screen::Table) && self.playback.is_running()
+        self.camera.is_moving()
+            || matches!(self.screen, Screen::Table) && self.playback.is_running()
+    }
+
+    /// Everything that moves is where it is going at once.
+    fn skip(&mut self) {
+        self.camera.finish();
+        if self.is_outside() {
+            self.playback.finish_in_menu();
+        } else {
+            self.playback.finish(&self.rules, &self.texts);
+        }
+        self.chips.selection.finish();
     }
 
     /// The button at this point of the screen, if there is one.
     fn button_at(&self, engine: &Engine, position: Vec2) -> Option<&hud::Button> {
-        let label = engine.label_at(position)?;
-        self.buttons.iter().find(|button| button.label == label)
+        // Labels lie over plates. A label that is no button lets the click through.
+        let label = engine.label_at(position).map(Place::Label);
+        let plate = engine.plate_at(position).map(Place::Plate);
+        [label, plate]
+            .into_iter()
+            .flatten()
+            .find_map(|place| self.buttons.iter().find(|button| button.place == place))
     }
 
     /// Starts a new game for this player; it replaces the old save.
     fn new_game(&mut self, name: String) {
         let all_time = self.rules.all_time_stats().clone();
-        self.chips.selection.clear();
         self.rules = Blackjack::new(&name, all_time);
-        self.playback = Playback::new(&self.rules);
-        self.screen = Screen::Table;
+        self.playback = Playback::for_menu(&self.rules);
         self.save();
+        self.sit_down();
         let greeting = self.texts.with("greeting", &[("name", name.into())]);
         self.playback.say(greeting);
     }
 
     /// A key at the table; what it does depends on what the rules are waiting for.
-    fn at_table(&mut self, key: Key, engine: &mut Engine) {
-        // While events are still playing, any key just shows the rest of them at once.
-        if self.playback.is_running() {
-            self.playback.finish(&self.rules, &self.texts);
-            self.chips.selection.finish();
-            return;
-        }
-        // Esc and Q work whatever the rules wait for: the settings, and leaving the table.
-        // At game over Q is "any key" and quits, as the keys at the bottom say.
+    fn at_table(&mut self, key: Key) {
+        // Esc and Quit work whatever the rules wait for: the menu, and leaving the table.
+        // At game over the main menu is a button of its own, so Quit isn't needed.
         if key == Key::Escape {
-            self.screen = Screen::Settings;
+            self.table_menu_choice = TableItem::Resume;
+            self.screen = Screen::TableMenu;
             return;
         }
-        let key = letter(key);
-        if key == 'Q' && self.rules.phase() != Phase::GameOver {
-            self.screen = Screen::QuitQuestion;
+        if self.command(key) == Some(Command::Quit) && self.rules.phase() != Phase::GameOver {
+            self.screen = Screen::QuitQuestion {
+                from: Origin::Table,
+            };
             return;
         }
+        let yes = letter(key) == YES;
         match self.rules.phase() {
             Phase::Betting => self.bet(key),
-            Phase::MoveDownOffer { .. } => self.act(Action::MoveDown(key == 'Y')),
-            Phase::Insurance { .. } => self.act(Action::Insurance(key == 'Y')),
+            Phase::MoveDownOffer { .. } => self.act(Action::MoveDown(yes)),
+            Phase::Insurance { .. } => self.act(Action::Insurance(yes)),
             Phase::PlayerTurn { .. } => self.turn(key),
             Phase::RoundOver => self.act(Action::NextRound),
-            Phase::GameOver if key == 'N' => self.act(Action::NewGame),
-            Phase::GameOver => engine.close(),
+            Phase::GameOver => match letter(key) {
+                'N' => self.act(Action::NewGame),
+                'M' => self.leave_for_main_menu(),
+                _ => {}
+            },
         }
     }
 
-    /// A key while the player bets: 1 to 5 picks a bet, T changes the table, I shows the
-    /// statistics.
-    fn bet(&mut self, key: char) {
-        match key {
-            'T' => self.screen = Screen::TableChoice,
-            'I' => {
+    /// A key while the player bets: 1 to 5 picks a bet, the other keys go all-in, change the
+    /// table or show the statistics.
+    fn bet(&mut self, key: Key) {
+        if self.asks_all_in {
+            self.asks_all_in = false;
+            if letter(key) == YES {
+                self.act(Action::AllIn);
+            }
+            return;
+        }
+        match self.command(key) {
+            // The last chance needs no question: there is no other bet.
+            Some(Command::AllIn) if self.rules.is_last_chance() => self.act(Action::AllIn),
+            Some(Command::AllIn) => {
+                self.playback.shown.messages.clear();
+                self.asks_all_in = true;
+            }
+            Some(Command::Tables) => self.screen = Screen::TableChoice,
+            Some(Command::Statistics) => {
                 self.screen = Screen::Statistics {
-                    from_settings: false,
+                    from: Origin::Table,
                 };
             }
-            _ => match key.to_digit(10) {
+            _ => match letter(key).to_digit(10) {
                 Some(bet @ 1..=5) => self.act(Action::Bet(bet as usize)),
+                // The question already says that only one key is left.
+                _ if self.rules.is_last_chance() => {}
                 _ => self.playback.say(self.texts.get("wrong-bet-key")),
             },
         }
@@ -354,20 +598,97 @@ impl BlackjackGame {
         }
     }
 
-    /// A key in the settings: I shows the statistics, any other key goes back to the table.
-    fn settings(&mut self, key: Key) {
-        self.screen = if letter(key) == 'I' {
-            Screen::Statistics {
-                from_settings: true,
+    /// Opens the settings from the menu at the table or from the main menu.
+    fn open_settings(&mut self, engine: &Engine) {
+        self.settings.open(self.is_outside(), engine.screen());
+        self.screen = Screen::Settings;
+    }
+
+    /// A key in the settings: Up and Down go through the rows, Left and Right change the value,
+    /// Enter presses the row, and Esc leaves without the changes.
+    fn in_settings(&mut self, key: Key, engine: &mut Engine) {
+        match key {
+            Key::ArrowUp | Key::ArrowDown => self.settings.move_choice(key == Key::ArrowDown),
+            Key::ArrowLeft | Key::ArrowRight => {
+                self.settings
+                    .step(self.settings.row, key == Key::ArrowRight);
             }
-        } else {
-            Screen::Table
-        };
+            Key::Enter => self.press_row(self.settings.row, engine),
+            Key::Escape if self.settings.from_menu => self.screen = Screen::MainMenu,
+            Key::Escape => self.screen = Screen::TableMenu,
+            Key::Char(_) | Key::Backspace => {}
+        }
+    }
+
+    /// Presses a row of the settings. A row with a value only gets chosen: its arrows change it.
+    fn press_row(&mut self, row: Row, engine: &mut Engine) {
+        if !self.settings.is_possible(row) {
+            return;
+        }
+        self.settings.row = row;
+        match row {
+            Row::Language | Row::Speed | Row::Window | Row::Resolution => {}
+            Row::Keys => {
+                self.settings.key_row = KeyRow::Command(Command::Hit);
+                self.screen = Screen::Keys;
+            }
+            Row::Apply => self.apply_settings(engine),
+        }
+    }
+
+    /// The changed settings count from now on, and for every next start.
+    fn apply_settings(&mut self, engine: &mut Engine) {
+        let before = self.settings.apply();
+        let now = &self.settings.current;
+        if now.language != before.language || now.keys != before.keys {
+            self.texts = Texts::load(now.language, &now.keys);
+            // What still stands on the table has the old language or names an old key.
+            self.playback.shown.messages.clear();
+            self.playback.shown.notices.clear();
+        }
+        if now.window() != before.window() {
+            engine.set_window(now.window());
+        }
+        if let Err(error) = now.store() {
+            let values = [("error", error.to_string().into())];
+            self.save_error = Some(self.texts.with("settings-not-saved", &values));
+        }
+    }
+
+    /// While the player holds the slider of the speed, it follows the mouse.
+    fn drag_speed(&mut self, engine: &Engine) {
+        if !engine.mouse_held() || !matches!(self.screen, Screen::Settings) {
+            self.settings.drags_speed = false;
+        }
+        if self.settings.drags_speed
+            && let Some(mouse) = engine.mouse()
+        {
+            self.settings.draft.speed = hud::speed_at(mouse, self.is_outside());
+        }
+    }
+
+    /// A key on the page with the keys: Up, Down and Enter as in the list. A row that waits for
+    /// its new letter takes the next one; Esc lets it keep the old one.
+    fn choose_keys(&mut self, key: Key) {
+        match key {
+            Key::Char(letter) if self.settings.waits_for_letter => {
+                self.settings.take_letter(letter);
+            }
+            Key::Escape if self.settings.waits_for_letter => self.settings.stop_waiting(),
+            _ if self.settings.waits_for_letter => {}
+            Key::ArrowUp | Key::ArrowDown => {
+                self.settings.move_key_choice(key == Key::ArrowDown);
+            }
+            Key::Enter => self.settings.press_key_row(self.settings.key_row),
+            // The changed keys wait for "Apply" there, like everything else.
+            Key::Escape => self.screen = Screen::Settings,
+            _ => {}
+        }
     }
 
     /// A key in the quit question: M leads to the main menu, D to the desktop, any other key
-    /// back to the table.
-    fn quit_question(&mut self, key: Key, engine: &mut Engine) {
+    /// back to where the question came from.
+    fn quit_question(&mut self, key: Key, from: Origin, engine: &mut Engine) {
         match letter(key) {
             'M' => self.leave_for_main_menu(),
             'D' => {
@@ -375,33 +696,36 @@ impl BlackjackGame {
                 self.save();
                 engine.close();
             }
-            _ => self.screen = Screen::Table,
+            _ => self.screen = from.screen(),
         }
     }
 
-    /// Leaves the table for the main menu (the welcome back screen until the main menu comes).
-    /// It is like closing the window and starting again: the game goes on from the save, so
-    /// a bet in the middle of a round is lost.
+    /// Leaves the table for the main menu. It is like closing the window and starting again:
+    /// the game goes on from the save, so a bet in the middle of a round is lost.
     fn leave_for_main_menu(&mut self) {
         self.save();
         // As when the save is loaded: without chips there is nothing to go on with.
         let data = Some(self.rules.save_data()).filter(|data| data.chips > 0);
         let all_time = self.rules.all_time_stats().clone();
-        self.chips.selection.clear();
-        (self.rules, self.screen) = resume(data, all_time);
-        self.has_save = matches!(self.screen, Screen::WelcomeBack);
-        self.playback = Playback::new(&self.rules);
+        self.has_save = data.is_some();
+        self.rules = game_from(data, all_time);
+        self.playback.leave(&self.rules);
+        self.chips.selection.rest();
+        self.asks_all_in = false;
         self.result_time = 0.0;
+        self.menu_choice = MenuItem::first(self.has_save);
+        self.screen = Screen::MainMenu;
+        self.camera.stand_up();
     }
 
     /// A key in the player's turn.
-    fn turn(&mut self, key: char) {
-        match key {
-            'H' => self.act(Action::Hit),
-            'S' => self.act(Action::Stand),
-            'D' => self.act(Action::Double),
-            'R' => self.act(Action::Surrender),
-            'P' => self.act(Action::Split),
+    fn turn(&mut self, key: Key) {
+        match self.command(key) {
+            Some(Command::Hit) => self.act(Action::Hit),
+            Some(Command::Stand) => self.act(Action::Stand),
+            Some(Command::Double) => self.act(Action::Double),
+            Some(Command::Surrender) => self.act(Action::Surrender),
+            Some(Command::Split) => self.act(Action::Split),
             _ => self.playback.say(self.texts.get("wrong-turn-key")),
         }
     }
@@ -413,11 +737,15 @@ impl BlackjackGame {
         match self.rules.apply(action) {
             Ok(events) => {
                 let table = self.rules.table();
+                // Only the start of the next round keeps the news about the tables.
+                if action != Action::NextRound {
+                    self.playback.shown.notices.clear();
+                }
                 // The rules can also move the player at the end of a round. The bet is still on
                 // the table then, so only a move the player chose starts with new chips.
                 let moved = previous_table != table
                     && matches!(action, Action::ChangeTable(_) | Action::MoveDown(_));
-                if moved || matches!(action, Action::NewGame | Action::LastChance) {
+                if moved || action == Action::NewGame {
                     self.chips.selection.clear();
                 } else if let Action::Bet(number) = action
                     && events
@@ -429,8 +757,8 @@ impl BlackjackGame {
                     self.chips.selection.preselect(table, self.rules.chips());
                 }
 
-                // All-in is not one of the five bets, so their chips stay away.
-                if action == Action::LastChance || self.rules.is_last_chance() {
+                // All-in is not one of the five bets, so their chips leave the table.
+                if action == Action::AllIn {
                     self.chips.selection.sit_out();
                 }
 
@@ -438,6 +766,7 @@ impl BlackjackGame {
                 self.save();
                 self.result_time = 0.0;
                 self.playback.play(events);
+                self.playback.update(0.0, &self.rules, &self.texts); // Clears the table at once.
             }
             Err(error) => {
                 let message = match (error, action) {
@@ -481,12 +810,22 @@ impl BlackjackGame {
         engine.objects.extend(cards);
         let view = hud::View {
             screen: &self.screen,
+            outside: self.is_outside(),
             has_save: self.has_save,
             rules: &self.rules,
             playback: &self.playback,
             texts: &self.texts,
+            settings: &self.settings,
+            chip_selected: self.chips.selection.confirmed().is_some(),
+            asks_all_in: self.asks_all_in,
         };
-        let hud = hud::hud(engine, &view);
+        // The texts belong to one of the two views, so they wait until the picture is there.
+        let hud = if self.camera.is_moving() {
+            Hud::default()
+        } else {
+            hud::hud(engine, &view)
+        };
+        engine.plates = hud.plates;
         engine.labels = hud.labels;
         engine
             .labels
@@ -495,34 +834,81 @@ impl BlackjackGame {
         if !self.chips.selection.in_round {
             self.chip_table = self.rules.table();
         }
-        // The start screens show an empty table. In the menus the chips stay where they are.
-        if !matches!(self.screen, Screen::WelcomeBack | Screen::NameEntry { .. }) {
-            let reacts = self.can_select_chip();
-            self.chips.update(engine, seconds, reacts);
-            self.chips.draw(engine, table::bets(self.chip_table));
+        // At the last chance the player can't pay any of the five. In the main menu they are
+        // only decoration, so there all of them lie on the table.
+        if self.rules.is_last_chance() && !self.is_outside() && !self.camera.is_moving() {
+            self.chips.selection.sit_out();
         }
-        // Only where a click would press it: dimmed buttons and moving cards stay dark.
-        if !self.is_playing()
-            && let Some(mouse) = engine.mouse()
-            && let Some(button) = self.button_at(engine, mouse)
-            && button.possible
-        {
-            engine.labels[button.label].plate = hud::HOVER_PLATE;
+        let reacts = self.can_select_chip();
+        self.chips.update(engine, seconds, reacts);
+        self.lay_special_chips(engine);
+        let (stakes, settled) = (&self.playback.stakes, &self.playback.settled);
+        if self.chips.selection.in_round && !(stakes.is_empty() && settled.is_empty()) {
+            self.chips.selection.hand_over();
+        }
+        let bets = table::bets(self.chip_table);
+        self.chips.draw(engine, bets);
+        self.chips.draw_round(engine, bets, &self.playback);
+        self.light_up_button(engine);
+    }
+
+    /// Lights up the button under the mouse, but only where a click would press it: dimmed
+    /// buttons and moving cards stay dark. In the menus and the settings the chosen button is
+    /// lit, too; it follows the mouse and the arrow keys.
+    fn light_up_button(&mut self, engine: &mut Engine) {
+        let mouse = engine.mouse();
+        let moved = mouse != self.last_mouse;
+        self.last_mouse = mouse;
+        if self.is_playing() {
+            return;
+        }
+        let hovered = mouse
+            .and_then(|mouse| self.button_at(engine, mouse))
+            .filter(|button| button.possible)
+            .map(|button| button.click);
+        if moved && let Some(click) = hovered {
+            self.choose_by_mouse(click);
+        }
+        let chosen = match self.screen {
+            Screen::MainMenu => Some(Click::Item(self.menu_choice)),
+            Screen::TableMenu => Some(Click::TableItem(self.table_menu_choice)),
+            Screen::Settings => Some(Click::Row(self.settings.row)),
+            Screen::Keys => Some(Click::KeyRow(self.settings.key_row)),
+            _ => None,
+        };
+        // Where a button can be chosen, only the chosen one is lit, not a second one under a
+        // mouse that rests.
+        let hovered = hovered.filter(|click| matches!(click, Click::Key(_) | Click::Step(..)));
+        for button in &self.buttons {
+            if chosen == Some(button.click) || hovered == Some(button.click) {
+                match button.place {
+                    Place::Label(label) => engine.labels[label].plate = hud::HOVER_PLATE,
+                    Place::Plate(plate) => engine.plates[plate].color = hud::CHOSEN_ROW,
+                }
+            }
+        }
+    }
+
+    /// Where the arrow keys go through the buttons, the mouse chooses the same ones.
+    fn choose_by_mouse(&mut self, click: Click) {
+        match click {
+            Click::Item(item) => self.menu_choice = item,
+            Click::TableItem(item) => self.table_menu_choice = item,
+            Click::Row(row) | Click::Step(row, _) => self.settings.row = row,
+            Click::Slider => self.settings.row = Row::Speed,
+            // The row that waits for a letter keeps waiting.
+            Click::KeyRow(row) if !self.settings.waits_for_letter => self.settings.key_row = row,
+            Click::KeyRow(_) | Click::Key(_) => {}
         }
     }
 }
 
-/// The game from a save, on the welcome back screen. Without one, an empty game that is
-/// neither shown nor saved, and the name entry; the real game starts once the name is typed.
-fn resume(data: Option<SaveData>, all_time: Stats) -> (Blackjack, Screen) {
+/// The game from a save. Without one, an empty game that is neither shown nor saved; the real
+/// one starts once a name is typed.
+fn game_from(data: Option<SaveData>, all_time: Stats) -> Blackjack {
     match data {
-        Some(data) => (Blackjack::from_save(data, all_time), Screen::WelcomeBack),
-        None => (
-            Blackjack::new("", all_time),
-            Screen::NameEntry {
-                name: String::new(),
-            },
-        ),
+        Some(data) => Blackjack::from_save(data, all_time),
+        None => Blackjack::new("", all_time),
     }
 }
 
@@ -530,7 +916,7 @@ fn resume(data: Option<SaveData>, all_time: Stats) -> (Blackjack, Screen) {
 /// no letter; they count as "any other key".
 fn letter(key: Key) -> char {
     match key {
-        Key::Char(c) => c.to_ascii_uppercase(),
+        Key::Char(c) => upper_case(c),
         _ => ' ',
     }
 }

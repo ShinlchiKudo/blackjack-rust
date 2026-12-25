@@ -28,7 +28,8 @@ pub fn save_failed(error: &std::io::Error) -> String {
 // ----- Bets and tables -----
 
 pub const NOT_ENOUGH_CHIPS: &str = "You don't have enough chips for this bet!";
-pub const WRONG_BET_KEY: &str = "!! Press 1 to 5, T or I !!";
+pub const WRONG_BET_KEY: &str = "!! Press 1 to 5, A, T or I !!";
+pub const NO_ALL_IN: &str = "No all-in. Choose your bet:";
 pub const PRESS_T: &str = "Press T to change tables.";
 pub const RESHUFFLE: &str = "Cut card reached, shuffling the shoe…";
 
@@ -36,13 +37,14 @@ pub fn bet_menu(table: u32, chips: u32) -> String {
     format!("Table {} · You have {} chips. Choose your bet:", table, chips)
 }
 
-pub fn bet_keys(bets: &[u32; 5]) -> String {
-    let keys: Vec<String> = bets
-        .iter()
-        .enumerate()
-        .map(|(i, bet)| format!("({}) {}", i + 1, bet))
-        .collect();
-    format!("{} (T) Change table (I) Stats", keys.join(" "))
+/// The keys of the bet menu. At the last chance all-in is the only bet.
+pub fn bet_keys(bets: &[u32; 5], last_chance: bool) -> String {
+    let mut keys = Vec::new();
+    if !last_chance {
+        keys.extend((1..).zip(bets).map(|(key, bet)| format!("({}) {}", key, bet)));
+    }
+    keys.push("(A) All-in (T) Change table (I) Stats".to_string());
+    keys.join(" ")
 }
 
 pub fn table_list(highest: u32) -> String {
@@ -75,8 +77,21 @@ pub fn table_unlocked(table: u32) -> String {
     format!("New table unlocked: Table {}!", table)
 }
 
-pub fn last_chance(chips: u32) -> String {
-    format!("Last chance! You go all-in with {} chips.", chips)
+pub fn all_in_question(chips: u32) -> String {
+    format!(
+        "Do you really want to go all-in with {} chips? (Y) Yes (Any Key) No",
+        chips
+    )
+}
+
+/// Too few chips for any other bet are the last chance.
+pub fn all_in(chips: u32) -> String {
+    let last_chance = if chips < table::smallest_bet(1) {
+        "Last chance! "
+    } else {
+        ""
+    };
+    format!("{}You go all-in with {} chips.", last_chance, chips)
 }
 
 pub fn bet_placed(bet: u32, chips_left: u32) -> String {

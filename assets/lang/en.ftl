@@ -1,12 +1,25 @@
 # All texts of the graphic version in English (Fluent, see https://projectfluent.org).
 # The name on the left is what the code asks for; the game fills in the values in { }.
+# Every other language is a file with the same names, for example de.ftl.
+#
+# The keys the player can change are values, too, and every text can use them: { $key-hit },
+# { $key-stand }, { $key-double }, { $key-surrender }, { $key-split }, { $key-all-in },
+# { $key-tables }, { $key-statistics } and { $key-quit }.
 
-## Start
+## Main menu: the buttons show no keys, Up, Down and Enter go through them
 
 welcome = Welcome to the Casino
 welcome-back = Welcome back { $name }! You have { $chips } chips.
-key-continue = (Any Key) Continue
+menu-continue = Continue
+menu-new-game = New game
+menu-options = Options
+menu-statistics = Statistics
+menu-quit = Quit
+
+## Name entry
+
 ask-name = What's your name?
+save-replaced = Your saved game will be replaced.
 key-ok = (Enter) OK
 key-esc-back = (Esc) Back
 greeting = Welcome { $name }!
@@ -16,11 +29,9 @@ greeting = Welcome { $name }!
 table-and-chips = Table { $table } · { $chips } chips
 bet = Bet { $bet }
 
-## Top right at the table: the buttons and the stats box (this game)
+## Top right at the table: the button for the tables and the stats box (this game)
 
-key-settings = (Esc) Settings
-key-tables = (T) Tables
-key-leave = (Q) Quit
+tables = Tables
 stats-box-rounds = { $rounds ->
         [one] { $rounds } round
        *[other] { $rounds } rounds
@@ -28,12 +39,43 @@ stats-box-rounds = { $rounds ->
 stats-box-biggest = Biggest win { $chips }
 stats-box-streak = Win streak { $streak } (best { $best })
 
-## Settings (Esc): only the statistics for now
+## The menu at the table (Esc): the buttons show no keys, Up, Down and Enter go through them
+
+table-menu-resume = Resume
+table-menu-settings = Settings
+table-menu-stats = Stats
+table-menu-quit = Quit
+
+## Settings (from the menu at the table, or Options in the main menu)
 
 settings-title = Settings
-key-statistics = (I) Statistics
+settings-language = Language
+settings-speed = Speed
+settings-percent = { $percent }%
+settings-window = Window
+settings-in-window = Window
+settings-fullscreen = Fullscreen
+settings-resolution = Resolution
+settings-keys = Keys
+settings-apply = Apply
+settings-not-saved = Could not save the settings: { $error }
 
-## Leaving the table (Q)
+## The page with the keys
+
+name-hit = Hit
+name-stand = Stand
+name-double = Double
+name-surrender = Surrender
+name-split = Split
+name-all-in = All-in
+name-tables = Tables
+name-statistics = Statistics
+name-quit = Quit
+keys-press-letter = Press a letter…
+keys-not-usable = This key can't be used
+keys-defaults = Default keys
+
+## Leaving the table (Quit)
 
 quit-question = Leave the table?
 quit-loses-bet = The bet of this round is lost.
@@ -44,10 +86,13 @@ key-desktop = (D) Desktop
 
 choose-bet = Choose your bet:
 chip-preview = Preview · Table { $table } · Left / Right to switch · Esc to close
-wrong-bet-key = Select a chip or press 1 to 5, T or I.
+key-all-in = ({ $key-all-in }) All-in
+all-in-question =
+    Do you really want to go all-in
+    with { $chips } chips?
+wrong-bet-key = Select a chip or press 1 to 5, { $key-all-in }, { $key-tables } or { $key-statistics }.
 not-enough-chips = You don't have enough chips for this bet!
-bet-placed = You bet { $bet } chips, { $left } left.
-last-chance = Last chance! You go all-in with { $bet } chips.
+last-chance = Last chance! Only an all-in is left.
 reshuffled = Cut card reached, shuffling the shoe…
 
 ## Tables
@@ -56,69 +101,75 @@ choose-table = Choose a table:
 key-table = ({ $key }) { $smallest }–{ $biggest }
 key-back = (Any Key) Back
 table-not-open = Table { $table } isn't open yet.
-move-down = You can't pay the smallest bet here. Move to table { $table }?
+move-down =
+    You can't pay the smallest bet here.
+    Move to table { $table }?
 moved-to-table = You move to table { $table }.
 table-unlocked = New table unlocked: Table { $table }!
-press-t = Press T to change tables.
+press-t = Press { $key-tables } to change tables.
 
 ## Insurance
 
-insurance = Dealer shows an Ace. Insurance for { $cost } chips?
-insurance-not-affordable = Dealer shows an Ace. Not enough chips for insurance.
+insurance =
+    Dealer shows an Ace.
+    Insurance for { $cost } chips?
+insurance-not-affordable =
+    Dealer shows an Ace.
+    Not enough chips for insurance.
 insurance-taken = You take insurance for { $cost } chips, { $left } left.
-insurance-won = Insurance pays { $chips } chips!
-insurance-lost = No Blackjack. You lose your insurance ({ $cost } chips).
+# The flying number shows what the insurance brings.
+insurance-won = Insurance pays!
+insurance-lost = No Blackjack.
 
-## Yes or no
+## Yes or no: without their keys, but Y still says yes and any other key no
 
-key-yes = (Y) Yes
-key-no = (Any Key) No
+key-yes = Yes
+key-no = No
 
 ## The turn
 
-key-hit = (H) Hit
-key-stand = (S) Stand
-key-double = (D) Double
-key-surrender = (R) Surrender
-key-split = (P) Split
-wrong-turn-key = !! Press H, S, D, R or P !!
+key-hit = ({ $key-hit }) Hit
+key-stand = ({ $key-stand }) Stand
+key-double = ({ $key-double }) Double
+key-surrender = ({ $key-surrender }) Surrender
+key-split = ({ $key-split }) Split
+wrong-turn-key = !! Press { $key-hit }, { $key-stand }, { $key-double }, { $key-surrender } or { $key-split } !!
 cant-double = You can't double now!
 cant-surrender = You can't surrender now!
 cant-split = You can't split now!
 bust = Bust!
 twenty-one = 21! Stand
-doubled = Double! Your bet is now { $bet }.
-split = Split! { $left } chips left.
-split-aces = Split Aces get one card each and stand.
-next-hand = Now playing hand { $hand }
+doubled = Double!
+split = Split!
 dealer-bust = Dealer bust!
 
 ## Results
 
-# The number that glides out of the bet: a win flies into the total, a loss sinks.
+# The number that comes from a settled hand: a win flies into the total, a loss sinks.
 gain = +{ $chips }
 loss = −{ $chips }
-win = You win { $chips } chips.
-lose = You lose { $chips } chips.
+# A push has no number. This text takes the place of the bet, or after a split stands at its hand.
 push = Push!
-surrendered = You surrender and get { $chips } chips back.
-blackjack-win = BlackJack! You win { $chips } chips!
-blackjack-lose = Dealer has Blackjack! You lose { $chips } chips.
-blackjack-push = Push! Both have Blackjack!
+blackjack-win = BlackJack!
+blackjack-lose = Dealer has Blackjack!
+blackjack-push = Both have Blackjack!
 key-next-round = (Any Key) Next round
 
 ## Game over
 
 game-over = You're out of chips. Game over!
 # After "->" Fluent picks the line that fits the number: "1 round", but "42 rounds".
-game-summary = This game: { $rounds ->
+game-summary =
+    This game: { $rounds ->
         [one] { $rounds } round
        *[other] { $rounds } rounds
-    } · { $won }% won · biggest win { $biggest } · most chips { $most } · longest win streak { $streak }
+    } · { $won }% won
+    Biggest win { $biggest } · most chips { $most }
+    Longest win streak { $streak }
+# "key-main-menu" stands next to it.
 key-new-game = (N) New game
-key-quit = (Any Key) Quit
 
-## Statistics (key I): three columns, one row per number
+## Statistics: three columns, one row per number
 
 stats-title = Statistics
 stats-this-game = This game

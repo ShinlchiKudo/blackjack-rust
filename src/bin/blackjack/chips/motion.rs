@@ -99,13 +99,13 @@ pub(super) struct Motion {
     previous: State,
 }
 
-impl Motion {
-    /// The back shares the front's upright axis throughout the turn.
-    pub(super) fn faces(&self) -> [Mat4; 2] {
-        let front = self.pose.matrix();
-        [front, front * Mat4::from_rotation_z(PI)]
-    }
+/// Both sides of a chip. The back shares the front's upright axis throughout the turn.
+pub(super) fn faces(pose: Pose) -> [Mat4; 2] {
+    let front = pose.matrix();
+    [front, front * Mat4::from_rotation_z(PI)]
+}
 
+impl Motion {
     /// Automatic preselection starts at the destination, without a spin.
     pub(super) fn resting(slot: usize, selected: bool) -> Self {
         let state = if selected {
@@ -138,7 +138,7 @@ impl Motion {
     }
 
     /// True until the chip has reached its slot from the oval or from out of sight.
-    fn is_traveling(&self) -> bool {
+    pub(super) fn is_traveling(&self) -> bool {
         let far = |state| matches!(state, State::Away | State::Placed);
         far(self.state) || far(self.previous) && self.elapsed < self.duration
     }
@@ -266,7 +266,7 @@ mod tests {
             let mut motion = Motion::resting(slot, false);
             for (seconds, side) in [(RISE, 0), (SPIN / 2.0, 1), (SPIN / 2.0 + SETTLE, 0)] {
                 motion.update(slot, State::Selected, seconds);
-                let face = motion.faces()[side];
+                let face = faces(motion.pose)[side];
                 let edge = |x, z| project(face.transform_point3(Vec3::new(x, HEIGHT / 2.0, z)));
                 let horizontal = edge(RADIUS, 0.0) - edge(-RADIUS, 0.0);
                 let vertical = edge(0.0, -RADIUS) - edge(0.0, RADIUS);
@@ -274,7 +274,7 @@ mod tests {
                 assert!(horizontal.x > 0.0 && vertical.y > 0.0);
                 assert!((horizontal.x - vertical.y).abs() < 1e-6);
             }
-            assert_eq!(motion.faces(), Motion::resting(slot, true).faces());
+            assert_eq!(motion.pose, Motion::resting(slot, true).pose);
         }
     }
 

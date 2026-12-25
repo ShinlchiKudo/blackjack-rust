@@ -2,16 +2,17 @@
 
 A Blackjack game in Rust for one player against the dealer, with real casino rules: 6 decks, the dealer stands on every 17, Blackjack pays 3:2.
 
-> **Status:** The console game is complete and playable on Linux. The graphic version runs on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) and supports complete rounds with animated cards and selectable 3D chips.
+> **Status:** The console game is complete and playable on Linux. The graphic version runs on the [Loadout Lab Engine](https://github.com/ShinlchiKudo/loadoutlab-engine) and supports complete rounds with animated cards and 3D chips, a main menu, and settings in English and German.
 
 ## Features
 
 - A 6-deck shoe with a cut card and a discard pile; the shoe is reshuffled when the cut card is reached
 - Every casino action: hit, stand, double, surrender, insurance and split (up to 4 hands, double after split)
 - 10 tables with five fixed bets each; a new table opens with every 1000 chips
-- "Last chance": below the smallest bet, the player goes all-in with the chips that are left
+- All-in before any round with all your chips; below the smallest bet ("last chance") it is the only bet left
 - The game saves itself after every action and continues where you stopped
 - Statistics for the current game and for all games: win rate, biggest win, longest win streak, Blackjacks and more
+- Settings in the graphic version: English or German, speed, window or fullscreen, resolution and your own keys
 - Chips only, no real money
 
 ## Download
@@ -32,19 +33,29 @@ cd blackjack-rust
 cargo run --release --bin blackjack-console
 ```
 
-The graphic version starts with `cargo run --release`. Both versions share the same save. The action buttons appear at the bottom left, with settings, tables, quit and statistics at the top right.
+The graphic version starts with `cargo run --release`. Both versions share the same save. The action buttons appear at the bottom left, with the tables and a small box with statistics at the top right. Esc opens a menu.
 
-Click a chip to select it. It rises and spins once. Click it again, click its original spot or click the gold oval to bet. Click bare cloth to cancel. You can change or confirm your selection during the spin. The chosen chip flies to the gold oval and the other four slide away. All five return for the next round. At the same table, the previous bet or the next smaller affordable bet comes back already raised. During chip, card and result playback, a click skips ahead.
+Click a chip to select it. It rises and spins once. Click it again, click its original spot or click the gold oval to bet. Click bare cloth to cancel. You can change or confirm your selection during the spin. The chosen chip flies to the gold oval and the other four slide away. All five return for the next round. At the same table, the previous bet or the next smaller affordable bet comes back already raised. The gold chip at the dealer goes all-in, after a question. The purple one is the insurance: click it to say yes while the dealer offers it. During chip, card and result playback, a click skips ahead.
 
 To compare the chip lettering and card details without opening a save, run `cargo run -- --preview-chips`. The preview starts at table 10. Either horizontal arrow switches between tables 1 and 10. Esc closes the window.
+
+The graphic version starts with the main menu: Continue (with a save), New game, Options (the settings), Statistics and Quit. Click a button, or choose one with Up and Down and press Enter. The picture then glides to your seat; a click or key ends that at once.
+
+At the table, Esc opens a menu with Resume, Settings, Stats and Quit. It works like the main menu, and Esc closes it again.
+
+The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed is a slider you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp.
+
+On the page "Keys" you can give Hit, Stand, Double, Surrender, Split, All-in, Tables, Statistics and Quit another letter: press the row, then the new letter. If another action already has it, the two swap. Y and N can't be chosen, because they answer questions. The table below shows the default keys; the console version always uses them.
 
 Every choice is a single key press; only your name is typed and confirmed with Enter.
 
 | Key | Action |
 | --- | --- |
 | 1 to 5 | Place a bet immediately |
-| Left / Right | Cycle through the five chips in the graphic game |
+| Up / Down, Enter | Choose and press a button in the menus or a row in the settings of the graphic game |
+| Left / Right | Cycle through the five chips in the graphic game; in the settings, change the value |
 | Enter / Space | Confirm the selected chip in the graphic game |
+| A | Go all-in; the game asks first, unless it is the only bet left |
 | T | Change the table |
 | 1 to 9, 0 | In the table choice: pick a table (0 is table 10); any other key keeps your table |
 | I | Show the statistics |
@@ -53,17 +64,18 @@ Every choice is a single key press; only your name is typed and confirmed with E
 | D | Double |
 | R | Surrender |
 | P | Split |
-| Y | Yes (insurance, moving to a smaller table); any other key says no |
-| N | New game (at the start and at game over) |
-| Esc | Graphic version: at the table, the settings (for now only the statistics); in the name entry, back to your saved game |
-| Q | Graphic version: leave the table, then M for the main menu (the start screen for now) or D for the desktop; in the middle of a round the bet is lost |
+| Y | Yes (all-in, insurance, moving to a smaller table); any other key says no |
+| N | New game (at game over; in the console version also at the start) |
+| M | Graphic version: main menu, at game over |
+| Esc | Graphic version: at the table, the menu; in the menu, the settings and the name entry, back |
+| Q | Graphic version: leave the table, then M for the main menu or D for the desktop; in the middle of a round the bet is lost |
 
-To quit, close the window (or press Ctrl+C in the console version, Q and D in the graphic one). The game is saved in your Documents folder:
+To quit, close the window (or press Ctrl+C in the console version, Quit in the main menu or Q and D at the table in the graphic one). The game is saved in your Documents folder:
 
 - Windows: `C:\Users\<name>\Documents\Blackjack\`
 - Linux: `~/Documents/Blackjack/` (or the localized folder, for example `~/Dokumente/Blackjack/`)
 
-`save.json` holds the current game, `stats.json` the statistics of all games.
+`save.json` holds the current game, `stats.json` the statistics of all games. The graphic version keeps its settings there, too, in `settings.toml`. You can also change it in a text editor: a value that makes no sense counts as the default.
 
 ## How the code is built
 
@@ -90,20 +102,30 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 
 | File | What it does |
 | --- | --- |
-| `main.rs` | The screens (start, name entry, table, table choice, statistics, settings, quit question); turns keys and clicks into actions, saves, and puts the cards on the table |
+| `main.rs` | The screens (main menu, name entry, table, menu at the table, table choice, statistics, settings with the keys, quit question); turns keys and clicks into actions, saves, and puts the cards on the table |
+| `menu.rs` | The buttons of the main menu and of the menu at the table, and how Up and Down go through them |
+| `settings.rs` | The settings: their defaults and limits, reading and writing `settings.toml` |
+| `settings_menu.rs` | The chosen row and the changes in the settings until "Apply" |
+| `keys.rs` | The nine keys that can be changed, and how two of them swap |
+| `texts.rs` | The texts in the chosen language, with the player's keys in them |
+| `camera.rs` | The view of the main menu, the view from the seat, and the glide between them |
 | `playback.rs` | Shows the events one after the other: first their cards move, then their texts; the result numbers |
 | `table_cards.rs` | Every card on the table: where it lies and how it moves there (dealt, turned over, split, collected) |
 | `hud.rs` | Which texts and buttons are on each screen, and where |
+| `hud/settings_view.rs` | How the settings look: rows, arrows and the slider |
 | `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie |
 | `cards.rs` | Loads the card images |
 | `preview.rs` | Shows cards and chips in a separate preview without loading a game |
 | `chips.rs` | Selection, hit testing and rendering both faces of each chip |
 | `chips/motion.rs` | Interruptible hover, rise, spin and return movements |
+| `chips/stakes.rs` | The bets on the table: one chip per hand, two after a double |
+| `chips/settling.rs` | The chips of a settled bet on their way to the player or the dealer |
+| `chips/special.rs` | The gold chip for the all-in and the purple one for insurance |
 | `assets.rs` | Finds the `assets` folder: next to the program, or in this repo with `cargo run` |
 
-Its texts are in a language file, `assets/lang/en.ftl`.
+Its texts are in one language file each, `assets/lang/en.ftl` and `assets/lang/de.ftl`.
 
-Tests cover chip sizing, selection, animation, hit testing and 63 library tests, among them whole rounds with fixed cards (soft 17, split Aces, resplit, insurance, tables, game over).
+Tests cover the main menu, the settings, the keys, both languages, the camera, chip sizing, selection, animation, hit testing and 66 library tests, among them whole rounds with fixed cards (soft 17, split Aces, resplit, insurance, tables, game over).
 
 ```sh
 cargo test
@@ -115,9 +137,9 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 
 ## What's next
 
-- Check the lettering at small window sizes and animate the flight to the betting spot
-- A main menu, settings with German and the final look of the table
-- Testing on Windows
+- Check the lettering at small window sizes
+- The final look of the table
+- Testing the finished downloads on Windows, and fullscreen on Linux
 - More card games on the same engine, starting with Solitaire
 
 ## License
@@ -134,6 +156,32 @@ The card images in `assets/cards/` are not covered by this license: all rights r
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### v0.4.0-alpha
+
+**Menus and settings**
+
+- The game starts with a main menu beside the table: Continue, New game, Options, Statistics and Quit. From there the picture glides to your seat.
+- Esc opens a menu at the table: Resume, Settings, Stats and Quit. At the top right only the button for the tables and the small statistics are left.
+- The settings: language, speed (50 % to 300 %), window or fullscreen, resolution and your own keys. They count once you press "Apply" and are kept for the next start.
+- The graphic version speaks English and German. At the first start it takes the language of your computer.
+- In fullscreen you can choose any usual resolution up to the one of your screen, at most 4K. Texts always stay sharp.
+- Nine keys can be changed. If a key is already taken, the two actions swap.
+
+**At the table**
+
+- Go all-in before any round: click the gold chip or the button, or press A. The game asks first. The console version can do it, too.
+- Insurance has a purple chip: click it to say yes.
+- The dealer pays with chips. Won chips slide to you, lost ones to the dealer.
+- A double lays a second chip, and after a split every hand has its own. The whole bet of the round stands next to the gold oval.
+- The messages are shorter and stand at the left edge above your cards. The flying number shows what you win or lose.
+- "Push!" can be read for two seconds, and the news about a new table disappears after five.
+
+**Fixed**
+
+- A bet key pressed right at the end of a round no longer leaves the old cards on the table.
+
+Your save from an earlier version still works. Fullscreen on Linux and real 4K screens aren't tested yet.
 
 ### v0.3.0-alpha
 

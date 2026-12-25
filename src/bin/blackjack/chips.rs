@@ -1,18 +1,26 @@
-//! The five betting chips share one mesh and use different textures.
+//! The five betting chips and the two special ones share one mesh and use different textures.
 
 mod motion;
+pub mod settling;
+pub mod special;
+pub mod stakes;
 
 use loadoutlab_engine::glam::{Mat4, Vec2, Vec3};
 use loadoutlab_engine::{Engine, MeshId, Object, Pose, TextureId};
 pub(crate) use motion::FLIGHT;
 use motion::{Motion, State};
 
+use crate::playback::Playback;
 use crate::{assets, layout};
 
 const RADIUS: f32 = 0.020;
 const HEIGHT: f32 = 0.0034;
 const TOLERANCE: f32 = 0.001;
 const LIFT: f32 = 0.002;
+
+/// The faces of the special chips come after those of the five bets.
+const GOLD: usize = 5;
+const PURPLE: usize = 6;
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Target {
@@ -84,6 +92,8 @@ pub(super) struct Selection {
     motions: [Motion; 5],
     /// True during a round: the chosen chip lies on the oval, the others are out of sight.
     pub(super) in_round: bool,
+    /// How fast the chips go over the table: 1.0 is normal.
+    pub(super) speed: f32,
 }
 
 impl Default for Selection {
@@ -92,11 +102,18 @@ impl Default for Selection {
             slot: None,
             motions: std::array::from_fn(|i| Motion::resting(i, false)),
             in_round: false,
+            speed: 1.0,
         }
     }
 }
 
 impl Selection {
+    /// All five lie ready and none is chosen, as in the main menu. After a round they slide in.
+    pub(super) fn rest(&mut self) {
+        self.slot = None;
+        self.in_round = false;
+    }
+
     pub(super) fn clear(&mut self) {
         *self = Self::default();
         self.motions = std::array::from_fn(Motion::away);
@@ -104,6 +121,14 @@ impl Selection {
 
     fn update(&mut self, hover: Option<Target>, seconds: f32) {
         for (i, motion) in self.motions.iter_mut().enumerate() {
+            // Choosing a chip always feels the same; only its ways over the table follow the
+            // speed of the game.
+            let travels = self.in_round || motion.is_traveling();
+            let seconds = if travels {
+                seconds * self.speed
+            } else {
+                seconds
+            };
             if self.in_round {
                 let chosen = self.slot == Some(i);
                 let state = if chosen { State::Placed } else { State::Away };
@@ -126,7 +151,7 @@ impl Selection {
         self.update(None, f32::INFINITY);
     }
 
-    /// No chip is chosen and all five stay away: the last chance is not one of their bets.
+    /// No chip is chosen and all five stay away: an all-in is not one of their bets.
     pub(super) fn sit_out(&mut self) {
         self.slot = None;
         self.in_round = true;
@@ -198,66 +223,81 @@ impl Selection {
         }
     }
 
-    /// The bet is accepted. Its original stake counts even if the player later doubles or splits.
+    /// The bet is accepted. It stays the choice even if the player later doubles or splits.
     pub(super) fn place(&mut self, number: usize) {
         self.slot = Some(number - 1);
         self.in_round = true;
+    }
+
+    /// The chips of the round take over once the chosen one has landed on the oval. It waits
+    /// out of sight with the others and slides in with them for the next bet.
+    pub(super) fn hand_over(&mut self) {
+        self.motions = std::array::from_fn(Motion::away);
     }
 }
 
 pub struct Chips {
     pub(super) selection: Selection,
+    /// The color of the bets on the table. Leaving the table clears the choice, but the lost
+    /// bet is still on its way to the dealer then.
+    round_slot: Option<usize>,
     mesh: MeshId,
-    faces: [TextureId; 5],
+    faces: [TextureId; 7],
 
-    /// One local text object per distinct bet amount.
-    values: std::collections::HashMap<u32, Object>,
+    /// The flat shape every number is printed on.
+    value_mesh: MeshId,
+    /// One local text object per distinct number.
+    values: std::collections::HashMap<String, Object>,
 }
 
 impl Chips {
-    /// Loads the chip faces in ascending bet order.
+    /// Loads the chip faces: the five bets in ascending order, then gold and purple.
     pub fn load(engine: &mut Engine) -> Self {
         // Two identical halves meet at the center, with both recessed faces outward.
         let mesh = engine.rounded_disc("chip face", RADIUS, HEIGHT * 0.5);
-        let faces = ["white", "red", "green", "blue", "black"].map(|name| {
+        let names = ["white", "red", "green", "blue", "black", "gold", "purple"];
+        let faces = names.map(|name| {
             let path = assets::path(&format!("chips/{name}.png"));
             engine
                 .load_texture(&path)
                 .unwrap_or_else(|error| panic!("could not load {}: {error}", path.display()))
         });
-        Self {
+        let mut chips = Self {
             selection: Selection::default(),
+            round_slot: None,
             mesh,
             faces,
-            values: Self::load_values(engine),
+            value_mesh: engine.rectangle("bet value", 1.0, 1.0, [1.0; 3]),
+            values: std::collections::HashMap::new(),
+        };
+        // The numbers of every normal bet are ready before the first round.
+        for amount in amounts() {
+            chips.value(engine, amount.to_string());
         }
+        chips
     }
 
-    /// Builds each amount once, even when several tables share it.
-    fn load_values(engine: &mut Engine) -> std::collections::HashMap<u32, Object> {
-        use blackjack::table;
-
-        let mesh = engine.rectangle("bet value", 1.0, 1.0, [1.0; 3]);
-        let mut values = std::collections::HashMap::new();
-        for amount in (1..=table::COUNT).flat_map(table::bets) {
-            values.entry(amount).or_insert_with(|| {
-                let (texture, aspect) = engine
-                    .text_texture(&amount.to_string(), [70, 39, 24])
-                    .expect("load the font before the bet values");
-
-                let height = value_height(amount, aspect);
-                let size = Vec3::new(height * aspect, 1.0, height);
-                // The recess is 40% of the bevel depth (18% of the half-height).
-                let face = HEIGHT * 0.5 * (1.0 - 0.18 * 0.4);
-                let lift = Mat4::from_translation(Vec3::Y * (face + 0.0001));
-                Object {
-                    mesh,
-                    texture,
-                    transform: lift * Mat4::from_scale(size),
-                }
-            });
+    /// The number on a chip. Each one is built only once; those of an all-in can be anything,
+    /// so they are built when they are needed.
+    fn value(&mut self, engine: &mut Engine, text: String) -> Object {
+        if let Some(&value) = self.values.get(&text) {
+            return value;
         }
-        values
+        let (texture, aspect) = engine
+            .text_texture(&text, [70, 39, 24])
+            .expect("load the font before the bet values");
+        let height = value_height(&text, aspect);
+        let size = Vec3::new(height * aspect, 1.0, height);
+        // The recess is 40% of the bevel depth (18% of the half-height).
+        let face = HEIGHT * 0.5 * (1.0 - 0.18 * 0.4);
+        let lift = Mat4::from_translation(Vec3::Y * (face + 0.0001));
+        let value = Object {
+            mesh: self.value_mesh,
+            texture,
+            transform: lift * Mat4::from_scale(size),
+        };
+        self.values.insert(text, value);
+        value
     }
 
     /// `reacts` is false while the chips only lie there, for example behind a menu.
@@ -270,15 +310,46 @@ impl Chips {
     }
 
     /// Places the same artwork and upright amount on opposite sides of each chip.
-    pub(super) fn draw(&self, engine: &mut Engine, bets: [u32; 5]) {
+    pub(super) fn draw(&mut self, engine: &mut Engine, bets: [u32; 5]) {
         for (slot, bet) in bets.into_iter().enumerate() {
-            for transform in self.selection.motions[slot].faces() {
-                engine.objects.push(Object {
-                    mesh: self.mesh,
-                    texture: self.faces[slot],
-                    transform,
-                });
-                let mut value = self.values[&bet];
+            let pose = self.selection.motions[slot].pose;
+            self.draw_chip(engine, slot, Some(bet), pose);
+        }
+    }
+
+    /// Draws the chips of the round: the bets, those of the settled hands in the same color,
+    /// and the two special chips with everything the dealer pays for them.
+    pub(super) fn draw_round(&mut self, engine: &mut Engine, bets: [u32; 5], playback: &Playback) {
+        if self.selection.in_round {
+            self.round_slot = self.selection.slot;
+        }
+        // In an all-in none of the five is chosen, and the gold chip is the bet.
+        if let Some(slot) = self.round_slot {
+            for pose in playback.stakes.poses() {
+                self.draw_chip(engine, slot, Some(bets[slot]), pose);
+            }
+            for chip in &playback.settled {
+                let amount = chip.paid.unwrap_or(bets[slot]);
+                self.draw_chip(engine, slot, Some(amount), chip.mover.pose());
+            }
+        }
+        for (slot, special) in [(GOLD, &playback.gold), (PURPLE, &playback.purple)] {
+            for (amount, pose) in special.chips() {
+                self.draw_chip(engine, slot, amount, pose);
+            }
+        }
+    }
+
+    /// One chip with the artwork of `slot` and an amount on both sides, if it has one.
+    fn draw_chip(&mut self, engine: &mut Engine, slot: usize, amount: Option<u32>, pose: Pose) {
+        let value = amount.map(|amount| self.value(engine, number(slot, amount)));
+        for transform in motion::faces(pose) {
+            engine.objects.push(Object {
+                mesh: self.mesh,
+                texture: self.faces[slot],
+                transform,
+            });
+            if let Some(mut value) = value {
                 value.transform = transform * value.transform;
                 engine.objects.push(value);
             }
@@ -286,9 +357,29 @@ impl Chips {
     }
 }
 
-/// Leave an extra half millimeter on each side of four-digit values.
-fn value_height(amount: u32, aspect: f32) -> f32 {
-    let diameter = if amount >= 1000 { 0.018 } else { 0.019 };
+/// What stands on a chip. From 10 000 on the gold one shows only the full thousands ("12k").
+fn number(slot: usize, amount: u32) -> String {
+    if slot == GOLD && amount >= 10_000 {
+        format!("{}k", amount / 1000)
+    } else {
+        amount.to_string()
+    }
+}
+
+/// Every amount on the chips of a normal bet: the bets, and what the dealer pays for them.
+/// Insurance costs half a bet and pays a whole one, so its numbers are among them.
+fn amounts() -> impl Iterator<Item = u32> {
+    use blackjack::table;
+
+    // Half of a bet comes back on a surrender, 3:2 is a Blackjack, and a won double pays twice.
+    (1..=table::COUNT)
+        .flat_map(table::bets)
+        .flat_map(|bet| [bet, bet / 2, bet * 3 / 2, bet * 2])
+}
+
+/// Leave an extra half millimeter on each side of values with four digits.
+fn value_height(text: &str, aspect: f32) -> f32 {
+    let diameter = if text.len() >= 4 { 0.018 } else { 0.019 };
     0.008_f32.min(diameter / aspect.hypot(1.0))
 }
 
@@ -391,6 +482,33 @@ mod tests {
     }
 
     #[test]
+    fn only_the_ways_over_the_table_follow_the_speed() {
+        let has_landed = |speed| {
+            let mut s = Selection {
+                speed,
+                ..Selection::default()
+            };
+            s.place(3);
+            s.update(None, 0.0);
+            s.update(None, FLIGHT * 0.6);
+            let pose = s.motions[2].pose;
+            s.finish();
+            pose == s.motions[2].pose
+        };
+        // It lands after `FLIGHT`, or twice as early.
+        assert!(!has_landed(1.0) && has_landed(2.0));
+        let lifted = |speed| {
+            let mut s = Selection {
+                speed,
+                ..Selection::default()
+            };
+            s.update(Some(Target::Chip(2)), 0.03);
+            s.motions[2].pose
+        };
+        assert_eq!(lifted(1.0), lifted(3.0));
+    }
+
+    #[test]
     fn chip_margin_and_side_are_clickable() {
         let center = Vec3::ZERO;
         let inside = Vec3::X * 0.0209;
@@ -449,10 +567,25 @@ mod tests {
     #[test]
     fn only_four_digit_bets_get_the_extra_margin() {
         let aspect = 3.0_f32;
-        for (bet, diameter) in [(900, 0.019), (1000, 0.018), (3000, 0.018)] {
+        for (bet, diameter) in [("900", 0.019), ("1000", 0.018), ("3000", 0.018)] {
             let diagonal = value_height(bet, aspect) * aspect.hypot(1.0);
             assert!((diagonal - diameter).abs() < 1e-6);
         }
-        assert_eq!(value_height(20, 1.5), 0.008);
+        assert_eq!(value_height("20", 1.5), 0.008);
+    }
+
+    #[test]
+    fn only_the_gold_chip_shortens_thousands() {
+        for (amount, text) in [
+            (15, "15"),
+            (9_999, "9999"),
+            (10_000, "10k"),
+            (10_999, "10k"),
+            (12_700, "12k"),
+            (123_456, "123k"),
+        ] {
+            assert_eq!(number(GOLD, amount), text);
+            assert_eq!(number(0, amount), amount.to_string());
+        }
     }
 }

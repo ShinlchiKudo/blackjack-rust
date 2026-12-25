@@ -1,6 +1,6 @@
 [package]
 name = "blackjack"
-version = "0.3.0-alpha"
+version = "0.4.0-alpha"
 edition = "2024"
 description = "A Blackjack game for one player against the dealer, with real casino rules"
 license = "MIT OR Apache-2.0"

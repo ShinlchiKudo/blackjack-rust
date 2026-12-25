@@ -14,6 +14,13 @@ pub const CAMERA_EYE: Vec3 = Vec3::new(0.0, 0.36, 0.4);
 /// The point the player looks at: just behind the middle of the table.
 pub const CAMERA_TARGET: Vec3 = Vec3::new(0.0, 0.0, -0.03);
 
+/// Where the main menu sees the table from: beside the seat, higher and farther away.
+pub const MENU_EYE: Vec3 = Vec3::new(0.35, 0.45, 0.60);
+
+/// The point the main menu looks at. It lies left of the cards and chips, so they are on the
+/// right of the picture, beside the buttons.
+pub const MENU_TARGET: Vec3 = Vec3::new(-0.44, 0.0, 0.02);
+
 /// Half a millimeter above the felt, so a card doesn't flicker with the table.
 const ABOVE_TABLE: f32 = 0.0005;
 
@@ -90,7 +97,7 @@ pub fn beside(card: Vec3) -> Vec3 {
     card + Vec3::new(cards::WIDTH / 2.0, 0.0, 0.0)
 }
 
-/// In front of a hand, on the side of the player: the bet stands there. `first_card` is the
+/// In front of a hand, on the side of the player: its result stands there. `first_card` is the
 /// place of its first card; half a step to the right is the middle of the first two.
 pub fn in_front(first_card: Vec3) -> Vec3 {
     first_card + Vec3::new(CARD_STEP.x / 2.0, 0.0, cards::LENGTH / 2.0)
@@ -98,6 +105,33 @@ pub fn in_front(first_card: Vec3) -> Vec3 {
 
 /// Center of the oval, just above the cloth and below the cards.
 pub const BETTING_SPOT: Vec3 = Vec3::new(0.0, 0.0001, -0.037);
+
+/// Where the gold chip for the all-in lies ready: left of the dealer's cards.
+pub const GOLD_CHIP: Vec3 = Vec3::new(-0.15, ABOVE_TABLE, -0.16);
+
+/// Where the purple chip for the insurance lies ready: between the gold one and the cards.
+pub const PURPLE_CHIP: Vec3 = Vec3::new(-0.10, ABOVE_TABLE, -0.16);
+
+/// Where the insurance lies as a bet: on the plain cloth right of the oval.
+pub const INSURANCE: Vec3 = Vec3::new(0.058, ABOVE_TABLE, BETTING_SPOT.z);
+
+/// Where the bet of hand `hand` lies: on the oval, or after a split in front of each hand.
+pub fn bet_place(hands: usize, hand: usize) -> Vec3 {
+    let middle = player_card(hands, hand, 0).x - PLAYER_CARDS.x;
+    Vec3::new(middle, ABOVE_TABLE, BETTING_SPOT.z)
+}
+
+/// The right end of the text with the whole bet: left of the oval, in the middle of its length.
+/// After a split the chips of a hand can lie there. Then the text moves up, into the gap
+/// between those chips and the dealer's cards.
+pub fn bet_text(hands: usize) -> Vec3 {
+    BETTING_SPOT
+        + if hands > 1 {
+            Vec3::new(-0.046, 0.0, -0.073)
+        } else {
+            Vec3::new(-BETTING_WIDTH / 2.0 - 0.008, 0.0, 0.0)
+        }
+}
 
 /// Visible dimensions of the oval in meters, excluding the transparent border.
 pub const BETTING_WIDTH: f32 = 0.060;

@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use blackjack::card::Card;
+use blackjack::card::{Card, Rank, Suit};
 use loadoutlab_engine::glam::Quat;
 use loadoutlab_engine::{Move, Mover, Object, Pose};
 
@@ -21,7 +21,7 @@ const SLIDE: f32 = 0.3;
 const FLIP: f32 = 0.15;
 
 /// Seconds for the hands to move apart after a split.
-const REARRANGE: f32 = 0.3;
+pub(crate) const REARRANGE: f32 = 0.3;
 
 /// Seconds for all cards to slide to the discard pile.
 const COLLECT: f32 = 0.35;
@@ -139,6 +139,17 @@ impl TableCards {
             card.mover.push(Move::to(target, COLLECT).lifted(FLIP_LIFT));
         }
         self.hands = 1;
+    }
+
+    /// A finished Blackjack for the main menu; it has nothing to do with the player's game.
+    pub fn deal_decoration(&mut self) {
+        for (index, (rank, suit)) in [(Rank::Ace, Suit::Spades), (Rank::King, Suit::Hearts)]
+            .into_iter()
+            .enumerate()
+        {
+            let place = Place::Player { hand: 0, index };
+            self.deal(Card { rank, suit }, place, true, false);
+        }
     }
 
     /// True while cards lie on the table, not counting those on their way to the pile.

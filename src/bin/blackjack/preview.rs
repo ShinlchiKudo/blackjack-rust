@@ -3,9 +3,12 @@
 use blackjack::card::{Card, Rank, Suit};
 use blackjack::table;
 use loadoutlab_engine::glam::{Mat4, Vec2};
-use loadoutlab_engine::{Anchor, Engine, Game, Key, Label, Texts};
+use loadoutlab_engine::{Anchor, Engine, Game, Key, Label};
 
-use crate::{Cards, Chips, FONT, LANGUAGE, assets, layout};
+use crate::keys::Keys;
+use crate::settings::Language;
+use crate::texts::Texts;
+use crate::{Cards, Chips, FONT, assets, layout};
 
 pub(super) struct Preview {
     chips: Chips,
@@ -34,7 +37,7 @@ impl Game for Preview {
     fn start(engine: &mut Engine) -> Self {
         engine.set_camera(layout::CAMERA_EYE, layout::CAMERA_TARGET);
         engine.load_font(assets::path(FONT)).expect("preview font");
-        let texts = Texts::load(assets::path(LANGUAGE)).expect("preview texts");
+        let texts = Texts::load(Language::English, &Keys::default());
         let cards = Cards::load(engine);
         engine.objects = layout::furniture(engine, &cards);
         for (rank, suit, position) in [

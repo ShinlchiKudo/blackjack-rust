@@ -102,20 +102,23 @@ fn store(game: &Blackjack) {
     }
 }
 
-/// The bet menu: keys 1 to 5 bet, T changes the table, I shows the statistics.
-/// Below 20 chips: Last chance.
+/// The bet menu: keys 1 to 5 bet, A goes all-in, T changes the table, I shows the statistics.
+/// Below 20 chips all-in is the only bet.
 fn betting(game: &mut Blackjack) {
-    if game.is_last_chance() {
-        let _ = act(game, Action::LastChance);
-        return;
-    }
-
     println!("{}", text::bet_menu(game.table(), game.chips()));
-    println!("{}", text::bet_keys(&table::bets(game.table())));
+    let bets = table::bets(game.table());
+    println!("{}", text::bet_keys(&bets, game.is_last_chance()));
 
     // Wait for keys until a bet is placed or the menu must be shown again.
     loop {
         let key = read_key();
+        if key == 'A' {
+            if all_in(game) {
+                return;
+            }
+            // After "No" the menu stays as it is.
+            continue;
+        }
         if key == 'T' {
             choose_table(game);
             return;
@@ -154,6 +157,19 @@ fn choose_table(game: &mut Blackjack) {
         }
     }
     println!();
+}
+
+/// Asks before all chips are bet. Returns true when the round has started.
+fn all_in(game: &mut Blackjack) -> bool {
+    // The last chance needs no question: there is no other bet.
+    if !game.is_last_chance() {
+        println!("{}", text::all_in_question(game.chips()));
+        if read_key() != 'Y' {
+            println!("{}", text::NO_ALL_IN);
+            return false;
+        }
+    }
+    act(game, Action::AllIn).is_ok()
 }
 
 /// Asks to move to a smaller table. Returns true when the player moved.
@@ -203,11 +219,11 @@ fn show(events: &[Event]) {
             Event::BetPlaced {
                 bet,
                 chips_left,
-                last_chance,
+                all_in,
             } => {
                 clear_screen();
-                if *last_chance {
-                    println!("{}", text::last_chance(*bet));
+                if *all_in {
+                    println!("{}", text::all_in(*bet));
                 } else {
                     println!("{}", text::bet_placed(*bet, *chips_left));
                 }

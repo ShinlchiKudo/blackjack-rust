@@ -1,0 +1,416 @@
+//! The settings of the graphic version. They belong to the computer, not to a saved game, and
+//! lie in `settings.toml` next to the save.
+
+use std::io;
+use std::path::PathBuf;
+
+use blackjack::save;
+use loadoutlab_engine::{Screen, SettingsFile, WindowMode, system_language};
+
+use crate::keys::{Command, Keys};
+
+/// The file, in the folder of the save.
+const FILE: &str = "settings.toml";
+
+/// The slowest and the fastest speed, in percent.
+pub const SPEEDS: (u32, u32) = (50, 300);
+
+/// How far one press of an arrow key moves the speed, in percent.
+const SPEED_STEP: u32 = 10;
+
+/// The usual resolutions in the shape of a wide screen (16:9), from small to big (4K).
+const RESOLUTIONS: [(u32, u32); 7] = [
+    (1280, 720),
+    (1366, 768),
+    (1600, 900),
+    (1920, 1080),
+    (2560, 1440),
+    (3200, 1800),
+    (3840, 2160),
+];
+
+/// Stands in the file instead of a resolution: the one of the screen.
+const OF_THE_SCREEN: &str = "screen";
+
+/// A language of the game.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Language {
+    English,
+    German,
+}
+
+impl Language {
+    /// All of them, in the order of the settings.
+    const ALL: [Language; 2] = [Language::English, Language::German];
+
+    /// The short name: in the settings file, and of the file with the texts.
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::English => "en",
+            Language::German => "de",
+        }
+    }
+
+    /// Its name in the language itself, so everybody finds their own.
+    pub fn name(self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::German => "Deutsch",
+        }
+    }
+
+    /// The other one.
+    pub fn other(self) -> Language {
+        match self {
+            Language::English => Language::German,
+            Language::German => Language::English,
+        }
+    }
+
+    /// The language with this short name.
+    fn from_code(code: &str) -> Option<Language> {
+        Language::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
+    }
+}
+
+/// Everything the player can set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub language: Language,
+    /// How fast cards and chips move and how short the pauses are, in percent of normal.
+    pub speed: u32,
+    pub fullscreen: bool,
+    /// The size of the window; it doesn't count in fullscreen.
+    size: (u32, u32),
+    /// The resolution in fullscreen; `None` is the one of the screen.
+    resolution: Option<(u32, u32)>,
+    pub keys: Keys,
+}
+
+impl Settings {
+    /// The settings on this computer. Whatever isn't set, or makes no sense, is the default.
+    pub fn load() -> Settings {
+        let system = system_language();
+        Settings::from_file(&SettingsFile::load(path()), system.as_deref())
+    }
+
+    /// The settings of a first start on a computer with this language.
+    #[cfg(test)]
+    pub fn first(system: Option<&str>) -> Settings {
+        Settings::from_file(&SettingsFile::default(), system)
+    }
+
+    /// Writes them for the next start.
+    pub fn store(&self) -> io::Result<()> {
+        // What this version doesn't know stays in the file.
+        let mut file = SettingsFile::load(path());
+        self.write(&mut file);
+        file.store(path())
+    }
+
+    /// How the window should be.
+    pub fn window(&self) -> WindowMode {
+        let (width, height) = self.size;
+        if self.fullscreen {
+            WindowMode::Fullscreen {
+                resolution: self.resolution,
+            }
+        } else {
+            WindowMode::Window { width, height }
+        }
+    }
+
+    /// The speed as a number to multiply the time with: 1.0 is normal.
+    pub fn pace(&self) -> f32 {
+        self.speed as f32 / 100.0
+    }
+
+    /// The next speed up or down, or None at the end.
+    pub fn next_speed(&self, up: bool) -> Option<u32> {
+        // A speed between two steps, typed into the file, goes to the next step.
+        let next = if up {
+            self.speed / SPEED_STEP * SPEED_STEP + SPEED_STEP
+        } else {
+            (self.speed - 1) / SPEED_STEP * SPEED_STEP
+        };
+        (SPEEDS.0..=SPEEDS.1).contains(&next).then_some(next)
+    }
+
+    /// The speed for a place on the slider: 0 is its left end, 1 the right one.
+    pub fn speed_at(part: f32) -> u32 {
+        let (slowest, fastest) = (SPEEDS.0 as f32, SPEEDS.1 as f32);
+        let speed = slowest + (fastest - slowest) * part.clamp(0.0, 1.0);
+        (speed / SPEED_STEP as f32).round() as u32 * SPEED_STEP
+    }
+
+    /// The resolution that counts on this screen: the size of the window, or the resolution in
+    /// fullscreen.
+    pub fn resolution(&self, screen: Option<Screen>) -> (u32, u32) {
+        if !self.fullscreen {
+            return self.size;
+        }
+        let possible = self.resolutions(screen);
+        self.resolution
+            .filter(|chosen| possible.contains(chosen))
+            // Otherwise it is the one of the screen: the biggest.
+            .or_else(|| possible.last().copied())
+            .unwrap_or(RESOLUTIONS[0])
+    }
+
+    /// The settings with the next bigger or smaller resolution, or None when this screen has
+    /// no other one in that direction.
+    pub fn with_next_resolution(&self, bigger: bool, screen: Option<Screen>) -> Option<Settings> {
+        let now = self.resolution(screen);
+        let mut possible = self.resolutions(screen).into_iter();
+        let next = if bigger {
+            possible.find(|&other| other > now)?
+        } else {
+            possible.rfind(|&other| other < now)?
+        };
+        let mut settings = self.clone();
+        if self.fullscreen {
+            // The full resolution stays the full one, even if the next screen is another one.
+            let full = screen.map(|screen| screen.pixels);
+            settings.resolution = (Some(next) != full).then_some(next);
+        } else {
+            settings.size = next;
+        }
+        Some(settings)
+    }
+
+    /// The resolutions the player can choose from on this screen, from small to big.
+    fn resolutions(&self, screen: Option<Screen>) -> Vec<(u32, u32)> {
+        let Some(screen) = screen else {
+            return RESOLUTIONS.to_vec();
+        };
+        let smallest = RESOLUTIONS[0];
+        let biggest = RESOLUTIONS[RESOLUTIONS.len() - 1];
+        let mut possible = RESOLUTIONS.to_vec();
+        if self.fullscreen {
+            let (width, height) = screen.pixels;
+            possible.retain(|size| size.0 <= width && size.1 <= height);
+            // A screen of another shape has a resolution of its own.
+            if width <= biggest.0 && height <= biggest.1 && !possible.contains(&screen.pixels) {
+                possible.push(screen.pixels);
+            }
+        } else {
+            // The title bar needs some room, too, so a window has to be smaller than the screen.
+            let (width, height) = screen.points;
+            possible.retain(|&size| size == smallest || size.0 < width && size.1 < height);
+        }
+        possible
+    }
+
+    /// Reads the settings from the file; `system` is the language of the computer.
+    fn from_file(file: &SettingsFile, system: Option<&str>) -> Settings {
+        let language = file.text("general", "language");
+        let speed = file.number("general", "speed");
+        // Only what the game knows itself; None for everything else.
+        let resolution = |name| {
+            let text = file.text("window", name)?;
+            RESOLUTIONS
+                .into_iter()
+                .find(|&known| size_text(known) == text)
+        };
+        let mut keys = Keys::default();
+        for command in Command::ALL {
+            let mut letters = file
+                .text("keys", command.name())
+                .unwrap_or_default()
+                .chars();
+            if let (Some(letter), None) = (letters.next(), letters.next()) {
+                keys.set(command, letter);
+            }
+        }
+        Settings {
+            language: language
+                .and_then(Language::from_code)
+                .or_else(|| Language::from_code(system?))
+                .unwrap_or(Language::English),
+            speed: speed
+                .and_then(|speed| u32::try_from(speed).ok())
+                .filter(|speed| (SPEEDS.0..=SPEEDS.1).contains(speed))
+                .unwrap_or(100),
+            fullscreen: file.flag("window", "fullscreen").unwrap_or(false),
+            size: resolution("size").unwrap_or(RESOLUTIONS[0]),
+            resolution: resolution("resolution"),
+            keys,
+        }
+    }
+
+    /// Puts all settings into the file.
+    fn write(&self, file: &mut SettingsFile) {
+        file.set("general", "language", self.language.code().into());
+        file.set("general", "speed", self.speed.into());
+        file.set("window", "fullscreen", self.fullscreen.into());
+        file.set("window", "size", size_text(self.size).into());
+        let resolution = self.resolution.map(size_text);
+        let resolution = resolution.unwrap_or_else(|| OF_THE_SCREEN.to_string());
+        file.set("window", "resolution", resolution.into());
+        for command in Command::ALL {
+            let letter = self.keys.letter(command).to_string();
+            file.set("keys", command.name(), letter.into());
+        }
+    }
+}
+
+/// A size as it stands in the file: "1280x720".
+fn size_text((width, height): (u32, u32)) -> String {
+    format!("{width}x{height}")
+}
+
+/// Where the settings live: next to the save.
+fn path() -> PathBuf {
+    save::path().with_file_name(FILE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A screen with this resolution on which everything is shown at this part of its size.
+    fn screen(width: u32, height: u32, percent: u32) -> Option<Screen> {
+        Some(Screen {
+            pixels: (width, height),
+            points: (width * 100 / percent, height * 100 / percent),
+        })
+    }
+
+    /// All resolutions the arrow to the right reaches, starting with the smallest.
+    fn way(mut settings: Settings, screen: Option<Screen>) -> Vec<(u32, u32)> {
+        while let Some(smaller) = settings.with_next_resolution(false, screen) {
+            settings = smaller;
+        }
+        let mut way = vec![settings.resolution(screen)];
+        while let Some(bigger) = settings.with_next_resolution(true, screen) {
+            settings = bigger;
+            way.push(settings.resolution(screen));
+        }
+        way
+    }
+
+    #[test]
+    fn the_first_start_speaks_the_language_of_the_computer() {
+        for (system, language) in [
+            (Some("de"), Language::German),
+            (Some("en"), Language::English),
+            (Some("fr"), Language::English),
+            (None, Language::English),
+        ] {
+            assert_eq!(Settings::first(system).language, language);
+        }
+        // Once it is set, the computer doesn't matter anymore.
+        let mut file = SettingsFile::default();
+        file.set("general", "language", "en".into());
+        let settings = Settings::from_file(&file, Some("de"));
+        assert_eq!(settings.language, Language::English);
+    }
+
+    #[test]
+    fn everything_comes_back_from_the_file() {
+        let mut settings = Settings {
+            language: Language::German,
+            speed: 170,
+            fullscreen: true,
+            size: (1920, 1080),
+            resolution: Some((3200, 1800)),
+            keys: Keys::default(),
+        };
+        settings.keys.set(Command::Hit, 'S');
+        settings.keys.set(Command::Quit, 'x');
+        let mut file = SettingsFile::default();
+        settings.write(&mut file);
+        assert_eq!(Settings::from_file(&file, None), settings);
+        settings.resolution = None;
+        settings.write(&mut file);
+        assert_eq!(Settings::from_file(&file, None), settings);
+    }
+
+    #[test]
+    fn a_value_that_makes_no_sense_is_the_default() {
+        let mut file = SettingsFile::default();
+        file.set("general", "language", "klingon".into());
+        file.set("general", "speed", 9000.into());
+        file.set("window", "size", "1x1".into());
+        file.set("window", "resolution", "huge".into());
+        file.set("keys", "hit", "HH".into());
+        file.set("keys", "stand", 7.into());
+        assert_eq!(Settings::from_file(&file, None), Settings::first(None));
+        file.set("general", "speed", (-50).into());
+        assert_eq!(Settings::from_file(&file, None).speed, 100);
+        // The same letter twice: both commands still get one of their own.
+        file.set("keys", "hit", "X".into());
+        file.set("keys", "stand", "X".into());
+        let keys = Settings::from_file(&file, None).keys;
+        assert_eq!(keys.letter(Command::Stand), 'X');
+        assert_eq!(keys.letter(Command::Hit), 'S');
+    }
+
+    #[test]
+    fn the_speed_goes_in_steps_from_end_to_end() {
+        let mut settings = Settings::first(None);
+        settings.speed = SPEEDS.0;
+        assert_eq!(settings.next_speed(false), None);
+        let mut steps = 0;
+        while let Some(speed) = settings.next_speed(true) {
+            settings.speed = speed;
+            steps += 1;
+        }
+        assert_eq!((settings.speed, steps), (SPEEDS.1, 25));
+        settings.speed = 105;
+        assert_eq!(settings.next_speed(true), Some(110));
+        assert_eq!(settings.next_speed(false), Some(100));
+        for (part, speed) in [(-1.0, 50), (0.0, 50), (0.2, 100), (0.21, 100), (2.0, 300)] {
+            assert_eq!(Settings::speed_at(part), speed);
+        }
+    }
+
+    #[test]
+    fn fullscreen_has_every_resolution_up_to_the_one_of_the_screen() {
+        let mut settings = Settings::first(None);
+        settings.fullscreen = true;
+        let ways = |width, height| way(settings.clone(), screen(width, height, 100));
+        assert_eq!(ways(2560, 1440), RESOLUTIONS[..5]);
+        assert_eq!(ways(3840, 2160), RESOLUTIONS);
+        assert_eq!(ways(1920, 1080), RESOLUTIONS[..4]);
+        // Screens of another shape: their own resolution comes last.
+        assert_eq!(ways(1920, 1200)[3..], [(1920, 1080), (1920, 1200)]);
+        assert_eq!(ways(3440, 1440)[4..], [(2560, 1440), (3440, 1440)]);
+        assert_eq!(ways(1024, 768), [(1024, 768)]);
+        // How big the system shows everything doesn't matter for the pixels of a 4K screen.
+        assert_eq!(way(settings, screen(3840, 2160, 200)), RESOLUTIONS);
+    }
+
+    #[test]
+    fn the_first_fullscreen_has_the_full_resolution_of_the_screen() {
+        let mut settings = Settings::first(None);
+        settings.fullscreen = true;
+        let screen = screen(2560, 1440, 100);
+        assert_eq!(settings.resolution(screen), (2560, 1440));
+        let smaller = settings.with_next_resolution(false, screen).unwrap();
+        assert_eq!(smaller.resolution, Some((1920, 1080)));
+        // Back again it isn't a number but "the one of the screen", so nothing has changed.
+        let back = smaller.with_next_resolution(true, screen).unwrap();
+        assert_eq!(back, settings);
+        // Chosen on a bigger screen, it is too much for this one.
+        settings.resolution = Some((3840, 2160));
+        assert_eq!(settings.resolution(screen), (2560, 1440));
+    }
+
+    #[test]
+    fn a_window_has_to_be_smaller_than_the_screen() {
+        let settings = Settings::first(None);
+        let ways = |width, percent| {
+            let screen = screen(width, width * 9 / 16, percent);
+            way(settings.clone(), screen)
+        };
+        assert_eq!(ways(1920, 100), RESOLUTIONS[..3]);
+        assert_eq!(ways(2560, 100), RESOLUTIONS[..4]);
+        assert_eq!(ways(2560, 200), RESOLUTIONS[..1]);
+        // The window and the fullscreen each keep their own choice.
+        let bigger = settings.with_next_resolution(true, None).unwrap();
+        assert_eq!((bigger.size, bigger.resolution), ((1366, 768), None));
+    }
+}
