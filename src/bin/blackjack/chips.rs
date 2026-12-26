@@ -19,8 +19,11 @@ const TOLERANCE: f32 = 0.001;
 const LIFT: f32 = 0.002;
 
 /// The faces of the special chips come after those of the five bets.
-const GOLD: usize = 5;
+pub(crate) const GOLD: usize = 5;
 const PURPLE: usize = 6;
+
+/// The number of the gold chip among the chips to choose from, after the bets 1 to 5.
+pub(super) const ALL_IN: usize = GOLD + 1;
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Target {
@@ -87,6 +90,8 @@ fn chip_entry(eye: Vec3, floor: Vec3, pose: Pose) -> Option<f32> {
     (enter <= exit).then_some(enter)
 }
 
+/// The chip the player chooses for the next bet: one of the five, or the gold one. The gold
+/// chip moves by itself (see `SpecialChip`), so there are only five motions here.
 pub(super) struct Selection {
     slot: Option<usize>,
     motions: [Motion; 5],
@@ -191,15 +196,28 @@ impl Selection {
         layout::on_cloth(engine, point).then_some(Target::Cloth)
     }
 
+    /// Chooses the chip to the right or to the left. The gold one lies between the black and
+    /// the white one.
     pub(super) fn cycle(&mut self, right: bool) {
         self.slot = Some(match (self.slot, right) {
             (None, true) => 0,
-            (None, false) => 4,
-            (Some(i), true) => (i + 1) % 5,
-            (Some(i), false) => (i + 4) % 5,
+            (None, false) => GOLD,
+            (Some(i), true) => (i + 1) % ALL_IN,
+            (Some(i), false) => (i + GOLD) % ALL_IN,
         });
     }
 
+    /// Chooses the gold chip.
+    pub(super) fn choose_all_in(&mut self) {
+        self.slot = Some(GOLD);
+    }
+
+    /// True while the gold chip is chosen.
+    pub(super) fn is_all_in(&self) -> bool {
+        self.slot == Some(GOLD)
+    }
+
+    /// The number of the chosen chip: a bet from 1 to 5, or `ALL_IN`.
     pub(super) fn confirmed(&self) -> Option<usize> {
         self.slot.map(|i| i + 1)
     }
@@ -270,15 +288,16 @@ impl Chips {
             value_mesh: engine.rectangle("bet value", 1.0, 1.0, [1.0; 3]),
             values: std::collections::HashMap::new(),
         };
-        // The numbers of every normal bet are ready before the first round.
-        for amount in amounts() {
-            chips.value(engine, amount.to_string());
+        // The words and the numbers of every normal bet are ready before the first round.
+        let words = [GOLD, PURPLE].map(|slot| word(slot).to_string());
+        for text in amounts().map(|amount| amount.to_string()).chain(words) {
+            chips.value(engine, text);
         }
         chips
     }
 
-    /// The number on a chip. Each one is built only once; those of an all-in can be anything,
-    /// so they are built when they are needed.
+    /// The number or the word on a chip. Each one is built only once; the numbers of an all-in
+    /// can be anything, so they are built when they are needed.
     fn value(&mut self, engine: &mut Engine, text: String) -> Object {
         if let Some(&value) = self.values.get(&text) {
             return value;
@@ -340,24 +359,31 @@ impl Chips {
         }
     }
 
-    /// One chip with the artwork of `slot` and an amount on both sides, if it has one.
+    /// One chip with the artwork of `slot` and its amount on both sides. A special chip that is
+    /// no bet has none and shows its word.
     fn draw_chip(&mut self, engine: &mut Engine, slot: usize, amount: Option<u32>, pose: Pose) {
-        let value = amount.map(|amount| self.value(engine, number(slot, amount)));
+        let text = amount.map_or_else(|| word(slot).to_string(), |amount| number(slot, amount));
+        let value = self.value(engine, text);
         for transform in motion::faces(pose) {
             engine.objects.push(Object {
                 mesh: self.mesh,
                 texture: self.faces[slot],
                 transform,
             });
-            if let Some(mut value) = value {
-                value.transform = transform * value.transform;
-                engine.objects.push(value);
-            }
+            engine.objects.push(Object {
+                transform: transform * value.transform,
+                ..value
+            });
         }
     }
 }
 
-/// What stands on a chip. From 10 000 on the gold one shows only the full thousands ("12k").
+/// What stands on a special chip while it lies ready. The word is the same in every language.
+fn word(slot: usize) -> &'static str {
+    if slot == GOLD { "All-in" } else { "Insurance" }
+}
+
+/// What stands on a bet. From 10 000 on the gold one shows only the full thousands ("12k").
 fn number(slot: usize, amount: u32) -> String {
     if slot == GOLD && amount >= 10_000 {
         format!("{}k", amount / 1000)
@@ -377,9 +403,15 @@ fn amounts() -> impl Iterator<Item = u32> {
         .flat_map(|bet| [bet, bet / 2, bet * 3 / 2, bet * 2])
 }
 
-/// Leave an extra half millimeter on each side of values with four digits.
+/// Leave an extra half millimeter on each side of values with four digits. A word is long and
+/// low, so it may come closer to the edge.
 fn value_height(text: &str, aspect: f32) -> f32 {
-    let diameter = if text.len() >= 4 { 0.018 } else { 0.019 };
+    let is_word = text.starts_with(|c: char| c.is_alphabetic());
+    let diameter = match text.len() {
+        _ if is_word => 0.0205,
+        4.. => 0.018,
+        _ => 0.019,
+    };
     0.008_f32.min(diameter / aspect.hypot(1.0))
 }
 
@@ -541,15 +573,49 @@ mod tests {
     #[test]
     fn arrows_wrap_in_both_directions() {
         let mut s = Selection::default();
+        // The gold chip lies between the black and the white one.
         s.cycle(false);
-        assert_eq!(s.confirmed(), Some(5));
+        assert_eq!(s.confirmed(), Some(ALL_IN));
         s.cycle(true);
         assert_eq!(s.confirmed(), Some(1));
         s.cycle(false);
+        assert_eq!(s.confirmed(), Some(ALL_IN));
+        s.cycle(false);
         assert_eq!(s.confirmed(), Some(5));
+        s.cycle(true);
+        assert_eq!(s.confirmed(), Some(ALL_IN));
         s.clear();
         s.cycle(true);
         assert_eq!(s.confirmed(), Some(1));
+    }
+
+    #[test]
+    fn the_gold_chip_is_chosen_like_the_five() {
+        let mut s = Selection::default();
+        s.click(Target::Chip(2));
+        assert_eq!(s.click(Target::Chip(GOLD)), None);
+        assert!(s.is_all_in());
+        // The other chip lies down again.
+        s.finish();
+        for (i, m) in s.motions.iter().enumerate() {
+            assert_eq!(m.pose, Motion::resting(i, false).pose);
+        }
+        assert_eq!(s.click(Target::Chip(GOLD)), Some(ALL_IN));
+        assert_eq!(s.click(Target::Oval), Some(ALL_IN));
+        s.click(Target::Cloth);
+        assert!(!s.is_all_in() && s.confirmed().is_none());
+        s.choose_all_in();
+        assert_eq!(s.click(Target::Chip(0)), None);
+        assert_eq!(s.confirmed(), Some(1));
+    }
+
+    #[test]
+    fn an_all_in_preselects_nothing() {
+        let mut s = Selection::default();
+        s.choose_all_in();
+        s.sit_out();
+        s.preselect(1, 2000);
+        assert_eq!(s.confirmed(), None);
     }
 
     #[test]
@@ -572,6 +638,11 @@ mod tests {
             assert!((diagonal - diameter).abs() < 1e-6);
         }
         assert_eq!(value_height("20", 1.5), 0.008);
+        // The words stay on the flat middle of the chip, which is 22 mm wide.
+        for slot in [GOLD, PURPLE] {
+            let diagonal = value_height(word(slot), aspect) * aspect.hypot(1.0);
+            assert!((diagonal - 0.0205).abs() < 1e-6);
+        }
     }
 
     #[test]

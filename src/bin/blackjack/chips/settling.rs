@@ -14,7 +14,7 @@ const REST: f32 = 0.15;
 /// Seconds for a chip to slide to the player.
 const COLLECT: f32 = 0.40;
 /// Seconds for a lost bet to fly to the dealer.
-pub(super) const LOSE: f32 = 0.45;
+const LOSE: f32 = 0.45;
 /// From the bet to the dealer's chip: the chips are 40 mm wide, so 5 mm stay free.
 const BESIDE: Vec3 = Vec3::new(0.045, 0.0, 0.0);
 /// How much higher a chip is halfway, in meters, so it passes above the cards.
@@ -35,7 +35,7 @@ pub(super) fn at_player(place: Vec3) -> Pose {
 }
 
 /// Where the dealer takes and hands out the chip for `place`: above the upper edge.
-pub(super) fn at_dealer(place: Vec3) -> Pose {
+fn at_dealer(place: Vec3) -> Pose {
     Pose::at(Vec3::new(place.x, 0.15, place.z - 0.37))
 }
 

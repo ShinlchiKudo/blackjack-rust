@@ -31,8 +31,8 @@ use loadoutlab_engine::{Engine, Game, Key, Object, WindowMode};
 
 use camera::Camera;
 use cards::Cards;
-use chips::Chips;
 use chips::special::Ready;
+use chips::{Chips, Target};
 use hud::{Click, Hud, Place};
 use keys::{Command, YES, upper_case};
 use menu::{MenuItem, TableItem};
@@ -174,6 +174,8 @@ impl Game for BlackjackGame {
             .load_font(assets::path(FONT))
             .unwrap_or_else(|error| panic!("could not load {FONT}: {error}"));
         let settings = Settings::load();
+        engine.set_vsync(settings.vsync);
+        engine.set_frame_rate(settings.frame_rate);
         let texts = Texts::load(settings.language, &settings.keys);
         let cards = Cards::load(engine);
         let chips = Chips::load(engine);
@@ -215,7 +217,7 @@ impl Game for BlackjackGame {
                 }
                 Key::Enter | Key::Char(' ') => {
                     if let Some(number) = self.chips.selection.confirmed() {
-                        self.act(Action::Bet(number));
+                        self.bet_chip(number);
                     }
                     return;
                 }
@@ -232,7 +234,7 @@ impl Game for BlackjackGame {
             self.screen,
             Screen::MainMenu | Screen::TableMenu | Screen::Settings | Screen::Keys
         );
-        if arrow && !self.camera.is_moving() && !arrows_choose {
+        if arrow && !self.camera.is_moving() && !arrows_choose && !self.waits_after_round() {
             return;
         }
         // While something is still playing, a key just shows the end of it at once.
@@ -260,15 +262,20 @@ impl Game for BlackjackGame {
             self.skip();
             return;
         }
-        if let Some(key) = self.special_chip_at(engine, position) {
+        // The result was seen, so any click goes on, wherever it is.
+        if self.waits_after_round() {
+            self.act(Action::NextRound);
+            return;
+        }
+        if let Some(key) = self.offered_chip_at(engine, position) {
             self.key_pressed(key, engine);
             return;
         }
         if self.can_select_chip()
-            && let Some(target) = self.chips.selection.target_at(engine, position)
+            && let Some(target) = self.target_at(engine, position)
         {
             if let Some(number) = self.chips.selection.click(target) {
-                self.act(Action::Bet(number));
+                self.bet_chip(number);
             }
             return;
         }
@@ -304,10 +311,7 @@ impl Game for BlackjackGame {
             self.playback.update(seconds, &self.rules, &self.texts);
         }
         // Only at the table the game goes on by itself, never behind a menu.
-        if matches!(self.screen, Screen::Table)
-            && !self.playback.is_running()
-            && self.rules.phase() == Phase::RoundOver
-        {
+        if self.waits_after_round() {
             // The result stays for a moment, then the next round starts.
             self.result_time += seconds * speed;
             if self.result_time >= RESULT_TIME && self.playback.push_is_read() {
@@ -337,6 +341,14 @@ impl BlackjackGame {
         Key::Char(self.settings.current.keys.letter(command))
     }
 
+    /// True while the result of a finished round stays on the table. Then every key and every
+    /// click starts the next round, and after a moment it starts by itself.
+    fn waits_after_round(&self) -> bool {
+        matches!(self.screen, Screen::Table)
+            && !self.is_playing()
+            && self.rules.phase() == Phase::RoundOver
+    }
+
     /// The command this key gives, if it is one of the keys from the settings.
     fn command(&self, key: Key) -> Option<Command> {
         self.settings.current.keys.command(letter(key))
@@ -350,15 +362,26 @@ impl BlackjackGame {
             && !self.is_playing()
     }
 
-    /// The special chip at this point of the screen, as the key a click on it stands for: the
-    /// all-in for the gold one, yes for the purple one while the dealer offers insurance.
-    fn special_chip_at(&self, engine: &Engine, point: Vec2) -> Option<Key> {
+    /// What a click at this point of the screen means while the player chooses a chip. The gold
+    /// one is the sixth.
+    fn target_at(&self, engine: &Engine, point: Vec2) -> Option<Target> {
+        if self.playback.gold.is_at(engine, point) {
+            return Some(Target::Chip(chips::GOLD));
+        }
+        self.chips.selection.target_at(engine, point)
+    }
+
+    /// The special chip the game offers at this point of the screen, as the key a click on it
+    /// stands for: the gold one at the last chance, the purple one while the dealer offers
+    /// insurance.
+    fn offered_chip_at(&self, engine: &Engine, point: Vec2) -> Option<Key> {
         if !matches!(self.screen, Screen::Table) || self.is_playing() {
             return None;
         }
         match self.rules.phase() {
-            // A quick second click must not answer the question before it was read.
-            Phase::Betting if !self.asks_all_in && self.playback.gold.is_at(engine, point) => {
+            Phase::Betting
+                if self.rules.is_last_chance() && self.playback.gold.is_at(engine, point) =>
+            {
                 Some(self.key(Command::AllIn))
             }
             Phase::Insurance { .. } if self.playback.purple.is_at(engine, point) => {
@@ -368,24 +391,25 @@ impl BlackjackGame {
         }
     }
 
-    /// Lays the gold and the purple chip ready: raised with their number while the game offers
-    /// them, a little lifted under the mouse.
+    /// Lays the gold and the purple chip ready: raised while the player has chosen the gold one
+    /// or the game offers them, a little lifted under the mouse.
     fn lay_special_chips(&mut self, engine: &Engine) {
-        let phase = self.rules.phase();
         let settled = !self.is_outside() && !self.camera.is_moving() && !self.playback.is_running();
-        let hovered = engine
-            .mouse()
-            .and_then(|mouse| self.special_chip_at(engine, mouse));
         // At the last chance the all-in is the only bet, so it is offered without a question.
-        let gold = if self.asks_all_in || settled && self.rules.is_last_chance() {
-            Ready::Offered(self.rules.chips())
-        } else if hovered == Some(self.key(Command::AllIn)) {
+        let offered = settled && self.rules.is_last_chance();
+        let gold = if self.chips.selection.is_all_in() || offered {
+            Ready::Raised
+        } else if self.can_select_chip()
+            && engine
+                .mouse()
+                .is_some_and(|mouse| self.playback.gold.is_at(engine, mouse))
+        {
             Ready::Hover
         } else {
             Ready::Flat
         };
-        let purple = match phase {
-            Phase::Insurance { cost } if settled => Ready::Offered(cost),
+        let purple = match self.rules.phase() {
+            Phase::Insurance { .. } if settled => Ready::Raised,
             _ => Ready::Flat,
         };
         self.playback.gold.wait(gold);
@@ -565,16 +589,16 @@ impl BlackjackGame {
             self.asks_all_in = false;
             if letter(key) == YES {
                 self.act(Action::AllIn);
+            } else {
+                // The gold chip lies down again.
+                self.chips.selection.click(Target::Cloth);
             }
             return;
         }
         match self.command(key) {
             // The last chance needs no question: there is no other bet.
             Some(Command::AllIn) if self.rules.is_last_chance() => self.act(Action::AllIn),
-            Some(Command::AllIn) => {
-                self.playback.shown.messages.clear();
-                self.asks_all_in = true;
-            }
+            Some(Command::AllIn) => self.ask_all_in(),
             Some(Command::Tables) => self.screen = Screen::TableChoice,
             Some(Command::Statistics) => {
                 self.screen = Screen::Statistics {
@@ -588,6 +612,22 @@ impl BlackjackGame {
                 _ => self.playback.say(self.texts.get("wrong-bet-key")),
             },
         }
+    }
+
+    /// Bets the chosen chip. Only the gold one asks first.
+    fn bet_chip(&mut self, number: usize) {
+        if number == chips::ALL_IN {
+            self.ask_all_in();
+        } else {
+            self.act(Action::Bet(number));
+        }
+    }
+
+    /// Asks whether the player really wants to go all-in, with the gold chip raised.
+    fn ask_all_in(&mut self) {
+        self.playback.shown.messages.clear();
+        self.chips.selection.choose_all_in();
+        self.asks_all_in = true;
     }
 
     /// A key in the table choice: a table's key sits down there, any other key keeps the table.
@@ -627,7 +667,12 @@ impl BlackjackGame {
         }
         self.settings.row = row;
         match row {
-            Row::Language | Row::Speed | Row::Window | Row::Resolution => {}
+            Row::Language
+            | Row::Speed
+            | Row::Window
+            | Row::Resolution
+            | Row::Vsync
+            | Row::FrameRate => {}
             Row::Keys => {
                 self.settings.key_row = KeyRow::Command(Command::Hit);
                 self.screen = Screen::Keys;
@@ -649,6 +694,8 @@ impl BlackjackGame {
         if now.window() != before.window() {
             engine.set_window(now.window());
         }
+        engine.set_vsync(now.vsync);
+        engine.set_frame_rate(now.frame_rate);
         if let Err(error) = now.store() {
             let values = [("error", error.to_string().into())];
             self.save_error = Some(self.texts.with("settings-not-saved", &values));

@@ -13,6 +13,8 @@ pub enum Row {
     Speed,
     Window,
     Resolution,
+    Vsync,
+    FrameRate,
     Keys,
     /// The button below the list.
     Apply,
@@ -20,11 +22,13 @@ pub enum Row {
 
 impl Row {
     /// All of them, from the top down.
-    pub const ALL: [Row; 6] = [
+    pub const ALL: [Row; 8] = [
         Row::Language,
         Row::Speed,
         Row::Window,
         Row::Resolution,
+        Row::Vsync,
+        Row::FrameRate,
         Row::Keys,
         Row::Apply,
     ];
@@ -36,6 +40,8 @@ impl Row {
             Row::Speed => "settings-speed",
             Row::Window => "settings-window",
             Row::Resolution => "settings-resolution",
+            Row::Vsync => "settings-vsync",
+            Row::FrameRate => "settings-frame-rate",
             Row::Keys => "settings-keys",
             Row::Apply => "settings-apply",
         }
@@ -136,8 +142,10 @@ impl SettingsMenu {
             // There are only two of them, so both directions lead to the other one.
             Row::Language => settings.language = settings.language.other(),
             Row::Window => settings.fullscreen = !settings.fullscreen,
+            Row::Vsync => settings.vsync = !settings.vsync,
             Row::Speed => settings.speed = settings.next_speed(right)?,
             Row::Resolution => settings = settings.with_next_resolution(right, self.screen)?,
+            Row::FrameRate => settings.frame_rate = settings.next_frame_rate(right)?,
             Row::Keys | Row::Apply => return None,
         }
         Some(settings)
@@ -251,7 +259,7 @@ mod tests {
     #[test]
     fn the_arrow_keys_skip_dimmed_rows_and_go_around() {
         let mut menu = menu();
-        assert_eq!(way(&mut menu), Row::ALL[..5]);
+        assert_eq!(way(&mut menu), Row::ALL[..7]);
         menu.step(Row::Window, true);
         // Now there is something to apply.
         assert!(way(&mut menu).contains(&Row::Apply));
@@ -280,6 +288,11 @@ mod tests {
         assert_eq!(resolution(&menu), (1920, 1080));
         assert!(menu.can_step(Row::Resolution, false) && !menu.can_step(Row::Resolution, true));
         assert!(!menu.can_step(Row::Keys, true));
+        // No limit for the frames comes last, and it is the first choice.
+        assert!(!menu.can_step(Row::FrameRate, true));
+        menu.step(Row::FrameRate, false);
+        assert_eq!(menu.draft.frame_rate, Some(240));
+        assert!(menu.can_step(Row::FrameRate, true));
     }
 
     #[test]

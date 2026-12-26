@@ -106,11 +106,13 @@ pub fn in_front(first_card: Vec3) -> Vec3 {
 /// Center of the oval, just above the cloth and below the cards.
 pub const BETTING_SPOT: Vec3 = Vec3::new(0.0, 0.0001, -0.037);
 
-/// Where the gold chip for the all-in lies ready: left of the dealer's cards.
-pub const GOLD_CHIP: Vec3 = Vec3::new(-0.15, ABOVE_TABLE, -0.16);
+/// Where the gold chip for the all-in lies ready: at the left edge, beside the cards of a
+/// fourth hand.
+pub const GOLD_CHIP: Vec3 = Vec3::new(-0.30, ABOVE_TABLE, 0.073);
 
-/// Where the purple chip for the insurance lies ready: between the gold one and the cards.
-pub const PURPLE_CHIP: Vec3 = Vec3::new(-0.10, ABOVE_TABLE, -0.16);
+/// Where the purple chip for the insurance lies ready: behind the gold one, so it is above it
+/// in the picture. Raised it still stays below the messages.
+pub const PURPLE_CHIP: Vec3 = Vec3::new(-0.30, ABOVE_TABLE, 0.020);
 
 /// Where the insurance lies as a bet: on the plain cloth right of the oval.
 pub const INSURANCE: Vec3 = Vec3::new(0.058, ABOVE_TABLE, BETTING_SPOT.z);

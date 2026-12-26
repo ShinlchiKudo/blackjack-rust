@@ -5,7 +5,7 @@ use std::io;
 use std::path::PathBuf;
 
 use blackjack::save;
-use loadoutlab_engine::{Screen, SettingsFile, WindowMode, system_language};
+use loadoutlab_engine::{Screen, SettingValue, SettingsFile, WindowMode, system_language};
 
 use crate::keys::{Command, Keys};
 
@@ -31,6 +31,12 @@ const RESOLUTIONS: [(u32, u32); 7] = [
 
 /// Stands in the file instead of a resolution: the one of the screen.
 const OF_THE_SCREEN: &str = "screen";
+
+/// The limits for the frames per second. After the last one comes no limit at all.
+const FRAME_RATES: [u32; 4] = [30, 60, 120, 240];
+
+/// Stands in the file instead of a frame rate: as many frames as possible.
+const UNLIMITED: &str = "unlimited";
 
 /// A language of the game.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -86,6 +92,10 @@ pub struct Settings {
     size: (u32, u32),
     /// The resolution in fullscreen; `None` is the one of the screen.
     resolution: Option<(u32, u32)>,
+    /// Every frame waits for the screen.
+    pub vsync: bool,
+    /// The most frames per second; `None` is no limit.
+    pub frame_rate: Option<u32>,
     pub keys: Keys,
 }
 
@@ -143,6 +153,16 @@ impl Settings {
         let (slowest, fastest) = (SPEEDS.0 as f32, SPEEDS.1 as f32);
         let speed = slowest + (fastest - slowest) * part.clamp(0.0, 1.0);
         (speed / SPEED_STEP as f32).round() as u32 * SPEED_STEP
+    }
+
+    /// The next higher or lower limit for the frames per second, or None at the end. No limit
+    /// (the inner `None`) comes after the highest one.
+    pub fn next_frame_rate(&self, higher: bool) -> Option<Option<u32>> {
+        let limits = FRAME_RATES.map(Some).into_iter().chain([None]);
+        let limits: Vec<Option<u32>> = limits.collect();
+        let now = limits.iter().position(|&limit| limit == self.frame_rate)?;
+        let next = if higher { now + 1 } else { now.checked_sub(1)? };
+        limits.get(next).copied()
     }
 
     /// The resolution that counts on this screen: the size of the window, or the resolution in
@@ -207,6 +227,7 @@ impl Settings {
     fn from_file(file: &SettingsFile, system: Option<&str>) -> Settings {
         let language = file.text("general", "language");
         let speed = file.number("general", "speed");
+        let frame_rate = file.number("window", "frame_rate");
         // Only what the game knows itself; None for everything else.
         let resolution = |name| {
             let text = file.text("window", name)?;
@@ -236,6 +257,10 @@ impl Settings {
             fullscreen: file.flag("window", "fullscreen").unwrap_or(false),
             size: resolution("size").unwrap_or(RESOLUTIONS[0]),
             resolution: resolution("resolution"),
+            vsync: file.flag("window", "vsync").unwrap_or(true),
+            frame_rate: frame_rate
+                .and_then(|rate| u32::try_from(rate).ok())
+                .filter(|rate| FRAME_RATES.contains(rate)),
             keys,
         }
     }
@@ -249,6 +274,10 @@ impl Settings {
         let resolution = self.resolution.map(size_text);
         let resolution = resolution.unwrap_or_else(|| OF_THE_SCREEN.to_string());
         file.set("window", "resolution", resolution.into());
+        file.set("window", "vsync", self.vsync.into());
+        let frame_rate = self.frame_rate.map(SettingValue::from);
+        let frame_rate = frame_rate.unwrap_or_else(|| UNLIMITED.into());
+        file.set("window", "frame_rate", frame_rate);
         for command in Command::ALL {
             let letter = self.keys.letter(command).to_string();
             file.set("keys", command.name(), letter.into());
@@ -316,6 +345,8 @@ mod tests {
             fullscreen: true,
             size: (1920, 1080),
             resolution: Some((3200, 1800)),
+            vsync: false,
+            frame_rate: Some(120),
             keys: Keys::default(),
         };
         settings.keys.set(Command::Hit, 'S');
@@ -324,6 +355,7 @@ mod tests {
         settings.write(&mut file);
         assert_eq!(Settings::from_file(&file, None), settings);
         settings.resolution = None;
+        settings.frame_rate = None;
         settings.write(&mut file);
         assert_eq!(Settings::from_file(&file, None), settings);
     }
@@ -335,6 +367,8 @@ mod tests {
         file.set("general", "speed", 9000.into());
         file.set("window", "size", "1x1".into());
         file.set("window", "resolution", "huge".into());
+        file.set("window", "vsync", 1.into());
+        file.set("window", "frame_rate", 75.into());
         file.set("keys", "hit", "HH".into());
         file.set("keys", "stand", 7.into());
         assert_eq!(Settings::from_file(&file, None), Settings::first(None));
@@ -365,6 +399,22 @@ mod tests {
         for (part, speed) in [(-1.0, 50), (0.0, 50), (0.2, 100), (0.21, 100), (2.0, 300)] {
             assert_eq!(Settings::speed_at(part), speed);
         }
+    }
+
+    #[test]
+    fn the_frame_rate_ends_without_a_limit() {
+        let mut settings = Settings::first(None);
+        // At first the screen sets the pace.
+        assert!(settings.vsync);
+        assert_eq!(settings.frame_rate, None);
+        assert_eq!(settings.next_frame_rate(true), None);
+        let mut way = Vec::new();
+        while let Some(lower) = settings.next_frame_rate(false) {
+            settings.frame_rate = lower;
+            way.push(lower);
+        }
+        assert_eq!(way, [Some(240), Some(120), Some(60), Some(30)]);
+        assert_eq!(settings.next_frame_rate(true), Some(Some(60)));
     }
 
     #[test]

@@ -88,7 +88,7 @@ pub enum Source {
 
 /// The result of a bet on its way: a win flies up into the total, a loss sinks and fades.
 pub struct Glide {
-    /// What it says, for example "+100" or "−100".
+    /// What it says, for example "+$100" or "−$100".
     pub text: String,
     /// True for a win, false for a loss.
     pub win: bool,
@@ -114,9 +114,9 @@ pub struct Playback {
     pub stakes: Stakes,
     /// The chips of the settled hands. They stay out of sight until the cards are collected.
     pub settled: Vec<SettledChip>,
-    /// The gold chip: it lies ready at the dealer, or it is the bet of an all-in.
+    /// The gold chip: it lies ready on the player's side, or it is the bet of an all-in.
     pub gold: SpecialChip,
-    /// The purple chip: it lies ready at the dealer, or it is the insurance.
+    /// The purple chip: it lies ready on the player's side, or it is the insurance.
     pub purple: SpecialChip,
     /// The events the player hasn't seen yet.
     waiting: VecDeque<Event>,
@@ -179,10 +179,8 @@ impl Playback {
         for hand in 0..old.shown.hands.len() {
             self.settled.extend(take_away(old.stakes.take(hand)));
         }
-        for special in [&mut old.gold, &mut old.purple] {
-            special.settle(0);
-            special.refill();
-        }
+        old.gold.leave();
+        old.purple.leave();
         self.gold = old.gold;
         self.purple = old.purple;
         self.table_cards = old.table_cards;
@@ -192,7 +190,7 @@ impl Playback {
 
     /// Lets time pass in the main menu: things still move, but nothing is decided or said.
     pub fn move_in_menu(&mut self, seconds: f32) {
-        self.move_things(seconds);
+        self.move_things(seconds, 1.0);
         // Nobody sees them anymore, and in the menu no next round clears the table.
         self.settled.retain(|chip| chip.mover.is_moving());
     }
@@ -205,15 +203,16 @@ impl Playback {
         self.purple.finish();
     }
 
-    /// Moves the cards, the chips and the numbers.
-    fn move_things(&mut self, seconds: f32) {
+    /// Moves the cards, the chips and the numbers at this `speed`.
+    fn move_things(&mut self, seconds: f32, speed: f32) {
+        self.gold.update(seconds, speed);
+        self.purple.update(seconds, speed);
+        let seconds = seconds * speed;
         self.table_cards.update(seconds);
         self.stakes.update(seconds);
         for chip in &mut self.settled {
             chip.mover.update(seconds);
         }
-        self.gold.update(seconds);
-        self.purple.update(seconds);
         for glide in &mut self.glides {
             glide.progress += seconds / GLIDE;
         }
@@ -281,9 +280,8 @@ impl Playback {
         if self.news_left == 0.0 {
             self.shown.notices.clear();
         }
-        let seconds = seconds * self.speed;
-        self.move_things(seconds);
-        self.pause = (self.pause - seconds).max(0.0);
+        self.move_things(seconds, self.speed);
+        self.pause = (self.pause - seconds * self.speed).max(0.0);
         while self.pause == 0.0 && !self.table_cards.is_moving() {
             // The cards of the event have landed: now its texts.
             if let Some(event) = self.moving.take() {
@@ -821,7 +819,7 @@ mod tests {
         playback.update(PAUSE / 2.0, &rules, &texts);
         assert_eq!(
             playback.shown.messages,
-            ["You take insurance for 50 chips, 850 left."]
+            ["You take insurance for $50, $850 left."]
         );
         assert!(playback.glides.is_empty());
         assert_eq!(
@@ -837,7 +835,7 @@ mod tests {
             ["Dealer has Blackjack!", "Insurance pays!"]
         );
         let numbers: Vec<&str> = playback.glides.iter().map(|g| g.text.as_str()).collect();
-        assert_eq!(numbers, ["−100", "+100"]);
+        assert_eq!(numbers, ["−$100", "+$100"]);
         // The 150 chips that come back are still on their way.
         assert_eq!(playback.shown_chips(), 850);
     }
@@ -853,7 +851,7 @@ mod tests {
         playback.update(FLIGHT, &rules, &texts);
         playback.update(PAUSE, &rules, &texts);
         assert_eq!(playback.shown.messages, ["No Blackjack."]);
-        assert_eq!(playback.glides[0].text, "−50");
+        assert_eq!(playback.glides[0].text, "−$50");
         assert!(playback.purple.is_moving() && playback.purple.bet().is_none());
         assert_eq!(playback.shown_chips(), 850);
         // The bet of the round stays where it is.

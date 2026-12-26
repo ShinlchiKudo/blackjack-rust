@@ -20,7 +20,7 @@ const KEY_ROW: Vec2 = Vec2::new(960.0, 62.0);
 const STEP: f32 = 84.0;
 const KEY_STEP: f32 = 72.0;
 /// The middle of the title, of the first row and of the buttons below the rows.
-const LIST: [f32; 3] = [210.0, 340.0, 796.0];
+const LIST: [f32; 3] = [150.0, 280.0, 904.0];
 const KEY_PAGE: [f32; 3] = [100.0, 205.0, 880.0];
 
 // From the left edge of a row to:
@@ -86,6 +86,12 @@ pub fn list(hud: &mut Hud, engine: &Engine, view: &View) {
                 let (width, height) = settings.resolution(menu.screen);
                 format!("{width} × {height}")
             }
+            Row::Vsync if settings.vsync => texts.get("settings-on"),
+            Row::Vsync => texts.get("settings-off"),
+            Row::FrameRate => match settings.frame_rate {
+                Some(limit) => limit.to_string(),
+                None => texts.get("settings-unlimited"),
+            },
             Row::Keys | Row::Apply => LEADS_ON.to_string(),
         };
         let middle = if row == Row::Speed { PERCENT } else { VALUE };

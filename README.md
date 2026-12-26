@@ -12,7 +12,7 @@ A Blackjack game in Rust for one player against the dealer, with real casino rul
 - All-in before any round with all your chips; below the smallest bet ("last chance") it is the only bet left
 - The game saves itself after every action and continues where you stopped
 - Statistics for the current game and for all games: win rate, biggest win, longest win streak, Blackjacks and more
-- Settings in the graphic version: English or German, speed, window or fullscreen, resolution and your own keys
+- Settings in the graphic version: English or German, speed, window or fullscreen, resolution, VSync, a frame rate limit and your own keys
 - Chips only, no real money
 
 ## Download
@@ -33,9 +33,9 @@ cd blackjack-rust
 cargo run --release --bin blackjack-console
 ```
 
-The graphic version starts with `cargo run --release`. Both versions share the same save. The action buttons appear at the bottom left, with the tables and a small box with statistics at the top right. Esc opens a menu.
+The graphic version starts with `cargo run --release`. Both versions share the same save. The action buttons appear at the bottom left, the button for the tables at the bottom right, and a small box with statistics under the shoe. Esc opens a menu. The buttons don't show their keys; the table below and the page "Keys" in the settings list them. After a result, any click or key starts the next round.
 
-Click a chip to select it. It rises and spins once. Click it again, click its original spot or click the gold oval to bet. Click bare cloth to cancel. You can change or confirm your selection during the spin. The chosen chip flies to the gold oval and the other four slide away. All five return for the next round. At the same table, the previous bet or the next smaller affordable bet comes back already raised. The gold chip at the dealer goes all-in, after a question. The purple one is the insurance: click it to say yes while the dealer offers it. During chip, card and result playback, a click skips ahead.
+Click a chip to select it. It rises and spins once. Click it again, click its original spot or click the gold oval to bet. Click bare cloth to cancel. You can change or confirm your selection during the spin. The chosen chip flies to the gold oval and the other four slide away. All five return for the next round. At the same table, the previous bet or the next smaller affordable bet comes back already raised. The gold chip at the left edge is chosen like the five and goes all-in, after a question. The purple one above it is the insurance: it rises while the dealer offers it, and a click says yes. During chip, card and result playback, a click skips ahead.
 
 To compare the chip lettering and card details without opening a save, run `cargo run -- --preview-chips`. The preview starts at table 10. Either horizontal arrow switches between tables 1 and 10. Esc closes the window.
 
@@ -43,7 +43,7 @@ The graphic version starts with the main menu: Continue (with a save), New game,
 
 At the table, Esc opens a menu with Resume, Settings, Stats and Quit. It works like the main menu, and Esc closes it again.
 
-The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed is a slider you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp.
+The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed is a slider you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp. VSync fits the frames to your screen, and FPS limits how many are drawn per second: 30, 60, 120, 240 or unlimited.
 
 On the page "Keys" you can give Hit, Stand, Double, Surrender, Split, All-in, Tables, Statistics and Quit another letter: press the row, then the new letter. If another action already has it, the two swap. Y and N can't be chosen, because they answer questions. The table below shows the default keys; the console version always uses them.
 
@@ -53,8 +53,8 @@ Every choice is a single key press; only your name is typed and confirmed with E
 | --- | --- |
 | 1 to 5 | Place a bet immediately |
 | Up / Down, Enter | Choose and press a button in the menus or a row in the settings of the graphic game |
-| Left / Right | Cycle through the five chips in the graphic game; in the settings, change the value |
-| Enter / Space | Confirm the selected chip in the graphic game |
+| Left / Right | Cycle through the five chips and the gold one in the graphic game; in the settings, change the value |
+| Enter / Space | Bet the selected chip in the graphic game; with the gold one the game asks first |
 | A | Go all-in; the game asks first, unless it is the only bet left |
 | T | Change the table |
 | 1 to 9, 0 | In the table choice: pick a table (0 is table 10); any other key keeps your table |
@@ -139,7 +139,7 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 
 - Check the lettering at small window sizes
 - The final look of the table
-- Testing the finished downloads on Windows, and fullscreen on Linux
+- Testing the finished downloads on Windows
 - More card games on the same engine, starting with Solitaire
 
 ## License
@@ -156,6 +156,17 @@ The card images in `assets/cards/` are not covered by this license: all rights r
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### v0.4.1-alpha
+
+- The gold chip for the all-in and the purple one for insurance now lie on your side, at the left edge, with "All-in" and "Insurance" on them. The gold one is chosen like the five bet chips, also with Left and Right, and asks before it bets everything. The purple one rises while the dealer offers insurance.
+- The buttons "All-in" and "Next round" are gone. After a result, any click or key goes on.
+- "Tables" stands at the bottom right, and the small statistics under the shoe. The messages stand right under the discard pile.
+- Money is shown in dollars in English and in euros in German. The chips still show plain numbers.
+- "Choose your bet:" stands in the middle above the chips, and the buttons no longer show their keys. The keys still work.
+- New settings: VSync on or off, and a frame rate limit (30, 60, 120, 240 or unlimited). VSync is on at first; before, it depended on the graphics driver.
+
+Your save and your settings from an earlier version still work. The new settings and the new table were played on Linux; Windows isn't tested yet.
 
 ### v0.4.0-alpha
 

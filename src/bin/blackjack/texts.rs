@@ -7,7 +7,7 @@ use crate::keys::{Command, Keys};
 use crate::settings::Language;
 
 /// The texts of one language. Every text can name the keys of the player, for example
-/// `{ $key-hit }`; so "(H) Hit" is always right, whatever the key is.
+/// `{ $key-hit }`; so "Press H, S or D" is always right, whatever the keys are.
 pub struct Texts {
     /// The language file.
     file: loadoutlab_engine::Texts,
@@ -59,7 +59,8 @@ mod tests {
                 let name = line.split_once(" =").unwrap().0;
                 messages.push((name.to_string(), Vec::new()));
             }
-            for value in line.split('$').skip(1) {
+            // Without the bracket a `$` is the sign for dollars.
+            for value in line.split("{ $").skip(1) {
                 let end = value.find([' ', '}']).unwrap();
                 let values = &mut messages.last_mut().unwrap().1;
                 if !values.contains(&value[..end].to_string()) {
@@ -81,13 +82,24 @@ mod tests {
     }
 
     #[test]
+    fn no_button_shows_its_key() {
+        for language in [Language::English, Language::German] {
+            let texts = Texts::load(language, &Keys::default());
+            let names = messages(language).into_iter().map(|(name, _)| name);
+            let buttons: Vec<String> = names.filter(|name| name.starts_with("key-")).collect();
+            assert!(buttons.len() > 10);
+            for name in buttons {
+                assert!(!texts.get(&name).contains('('), "{name}");
+            }
+        }
+    }
+
+    #[test]
     fn a_text_names_the_key_of_the_player() {
         let mut keys = Keys::default();
         keys.set(Command::Hit, 'x');
         for language in [Language::English, Language::German] {
             let texts = Texts::load(language, &keys);
-            assert_eq!(texts.get("key-hit"), "(X) Hit");
-            assert_eq!(texts.get("key-stand"), "(S) Stand");
             let wrong_key = texts.get("wrong-turn-key");
             assert!(wrong_key.contains("X, S, D, R") && !wrong_key.contains('$'));
         }
