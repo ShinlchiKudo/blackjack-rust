@@ -1,6 +1,6 @@
 //! The Blackjack rules as a state machine, without any screen or keyboard code.
 //!
-//! A front-end (the console version now, the engine later) works like this:
+//! A front-end (the console version or the graphic version) works like this:
 //! 1. look at `phase()` to see what the game is waiting for,
 //! 2. send the player's choice with `apply(action)`,
 //! 3. show the returned `Event`s (print them, or animate cards and chips).

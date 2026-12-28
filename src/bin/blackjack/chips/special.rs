@@ -87,14 +87,20 @@ impl SpecialChip {
     }
 
     /// The bet is settled and `payout` comes back for it. A lost chip goes to the dealer;
-    /// otherwise it goes to the player, together with one for the winnings.
-    pub fn settle(&mut self, payout: u32) {
+    /// otherwise it goes to the player, together with one for the winnings, after both have lain
+    /// there for `rest` seconds.
+    pub fn settle(&mut self, payout: u32, rest: f32) {
         let Some(bet) = self.bet() else {
             return;
         };
         let place = self.motion.end();
-        self.settled = pay(place.position, &[place], 0.0, bet, payout);
+        self.settled = pay(place.position, &[place], 0.0, bet, payout, rest);
         self.state = State::Gone;
+    }
+
+    /// The settled bet and the chip the dealer paid with.
+    pub fn settled(&self) -> &[SettledChip] {
+        &self.settled
     }
 
     /// The table is cleared for the next round: a new chip slides in for one that is gone.
@@ -186,6 +192,7 @@ impl SpecialChip {
 
 #[cfg(test)]
 mod tests {
+    use super::super::settling::REST;
     use super::super::{FLIGHT, RADIUS};
     use super::*;
     use crate::cards;
@@ -222,14 +229,14 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_chip_goes_to_the_dealer_and_a_new_one_comes_from_the_left() {
+    fn a_lost_chip_goes_to_the_dealer_and_a_new_one_comes_from_the_player() {
         let mut chip = SpecialChip::gold();
         chip.wait(Ready::Raised);
         chip.finish();
         chip.place(1000);
         assert!(chip.is_moving());
         chip.finish();
-        chip.settle(0);
+        chip.settle(0, REST);
         assert!(chip.is_moving() && chip.bet().is_none());
         chip.finish();
         let [(Some(1000), lost)] = seen(&chip)[..] else {
@@ -240,7 +247,7 @@ mod tests {
         let [(None, new)] = seen(&chip)[..] else {
             panic!("a new chip without a number");
         };
-        assert!(new.x < home(GOLD).x - 0.2);
+        assert!(new.z > home(GOLD).z + 0.2);
         // The game doesn't wait for it.
         assert!(!chip.is_moving());
         chip.update(1.0, 1.0);
@@ -252,7 +259,7 @@ mod tests {
     fn a_win_goes_to_the_player_and_the_next_round_gets_a_new_chip() {
         let mut chip = SpecialChip::purple();
         chip.place(50);
-        chip.settle(150);
+        chip.settle(150, REST);
         let amounts: Vec<_> = chip.chips().map(|chip| chip.0).collect();
         assert_eq!(amounts, [Some(50), Some(100)]);
         chip.finish();
@@ -266,7 +273,7 @@ mod tests {
     fn half_of_a_surrendered_all_in_comes_back() {
         let mut chip = SpecialChip::gold();
         chip.place(1000);
-        chip.settle(500);
+        chip.settle(500, REST);
         chip.finish();
         let [(Some(1000), lost), (Some(500), half)] = seen(&chip)[..] else {
             panic!("the lost chip and half of the bet");
@@ -351,7 +358,7 @@ mod tests {
             chip.place(50);
             for step in 0..200 {
                 if step == 50 {
-                    chip.settle(payout);
+                    chip.settle(payout, REST);
                 }
                 for (_, pose) in chip.chips() {
                     let place = pose.position;

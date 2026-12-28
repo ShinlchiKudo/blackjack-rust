@@ -28,8 +28,11 @@ greeting = Welcome { $name }!
 
 ## Always on the screen
 
-table-and-chips = Table { $table } · ${ $chips }
-bet = Bet ${ $bet }
+table = Table { $table }
+balance = ${ $chips }
+
+# The small sign with the whole bet of the round.
+bet = ${ $bet }
 
 ## At the right edge of the table: the button for the tables and the stats box (this game)
 
@@ -58,6 +61,7 @@ settings-window = Window
 settings-in-window = Window
 settings-fullscreen = Fullscreen
 settings-resolution = Resolution
+settings-smoothing = Edge smoothing
 settings-vsync = VSync
 settings-on = On
 settings-off = Off
@@ -117,16 +121,29 @@ press-t = Press { $key-tables } to change tables.
 
 ## Insurance
 
+# These stand between the special chips and the cards, so the lines must be short.
 insurance =
-    Dealer shows an Ace.
-    Insurance for ${ $cost }?
+    Dealer shows
+    an Ace.
+    Insurance
+    for ${ $cost }?
 insurance-not-affordable =
-    Dealer shows an Ace.
-    Not enough money for insurance.
-insurance-taken = You take insurance for ${ $cost }, ${ $left } left.
+    Dealer shows
+    an Ace. Not
+    enough money
+    for insurance.
+insurance-taken =
+    You take
+    insurance
+    for ${ $cost },
+    ${ $left } left.
 # The flying number shows what the insurance brings.
-insurance-won = Insurance pays!
-insurance-lost = No Blackjack.
+insurance-won =
+    Insurance
+    pays!
+insurance-lost =
+    No
+    Blackjack.
 
 ## Yes or no: without their keys, but Y still says yes and any other key no
 
@@ -144,22 +161,19 @@ wrong-turn-key = !! Press { $key-hit }, { $key-stand }, { $key-double }, { $key-
 cant-double = You can't double now!
 cant-surrender = You can't surrender now!
 cant-split = You can't split now!
-bust = Bust!
 twenty-one = 21! Stand
-doubled = Double!
-split = Split!
-dealer-bust = Dealer bust!
 
 ## Results
 
 # The number that comes from a settled hand: a win flies into the total, a loss sinks.
 gain = +${ $chips }
 loss = −${ $chips }
-# A push has no number. This text takes the place of the bet, or after a split stands at its hand.
+# A push has no number. This text slides out of the oval, or after a split out of the bet of its hand.
 push = Push!
-blackjack-win = BlackJack!
-blackjack-lose = Dealer has Blackjack!
-blackjack-push = Both have Blackjack!
+# Slides out of the oval as well and goes to the player with the chips.
+blackjack = BlackJack!
+# Stands on the small sign beside the dealer's cards, also when both have one.
+dealer-blackjack = Blackjack!
 
 ## Game over
 

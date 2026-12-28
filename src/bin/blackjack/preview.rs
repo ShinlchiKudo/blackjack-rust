@@ -3,9 +3,10 @@
 use blackjack::card::{Card, Rank, Suit};
 use blackjack::table;
 use loadoutlab_engine::glam::{Mat4, Vec2};
-use loadoutlab_engine::{Anchor, Engine, Game, Key, Label};
+use loadoutlab_engine::{Anchor, Engine, FontId, Game, Key, Label};
 
 use crate::keys::Keys;
+use crate::light;
 use crate::settings::Language;
 use crate::texts::Texts;
 use crate::{Cards, Chips, FONT, assets, layout};
@@ -27,6 +28,7 @@ impl Preview {
             position: Vec2::new(960.0, 58.0),
             anchor: Anchor::Center,
             size: 32.0,
+            font: FontId::default(),
             color: [1.0; 4],
             plate: [0.0, 0.0, 0.0, 0.7],
         }];
@@ -36,6 +38,7 @@ impl Preview {
 impl Game for Preview {
     fn start(engine: &mut Engine) -> Self {
         engine.set_camera(layout::CAMERA_EYE, layout::CAMERA_TARGET);
+        engine.set_light(light::CASINO_LAMP);
         engine.load_font(assets::path(FONT)).expect("preview font");
         let texts = Texts::load(Language::English, &Keys::default());
         let cards = Cards::load(engine);

@@ -5,7 +5,7 @@
 //! its own picture of the table (`Shown`) and lets it catch up with the rules event by event.
 //!
 //! Every event comes in two steps: first its cards move (`TableCards`), and once they lie
-//! still the texts change. So a total or "Bust!" appears when the card has landed. Only a new
+//! still the texts change. So a total or "21! Stand" appears when the card has landed. Only a new
 //! bet counts from the first step on, because its chip comes before the card.
 
 use std::collections::VecDeque;
@@ -15,9 +15,10 @@ use blackjack::hand::Hand;
 use blackjack::payout::{Outcome, insurance_payout};
 use blackjack::rules::{Blackjack, Event, Phase};
 use blackjack::stats::Stats;
+use loadoutlab_engine::glam::Vec3;
 
 use crate::chips::FLIGHT;
-use crate::chips::settling::{SettledChip, settle, take_away};
+use crate::chips::settling::{REST, SettledChip, settle, take_away};
 use crate::chips::special::SpecialChip;
 use crate::chips::stakes::{ADD, Stakes};
 use crate::table_cards::{Place, TableCards};
@@ -32,9 +33,14 @@ const CARD_PAUSE: f32 = 0.2;
 /// Seconds for a result number to glide away from its hand.
 const GLIDE: f32 = 0.8;
 
-/// Seconds "Push!" stays on the table at least. No number flies then, so nothing else tells
-/// the player how the round ended.
-const PUSH_TIME: f32 = 2.0;
+/// Seconds until "Push!" has faded away, and when it starts to fade. The next round waits for
+/// it: no number flies then, so nothing else tells the player how the round ended. The dealer's
+/// Blackjack stands on the sign just as long.
+pub const WORD_TIME: f32 = 2.0;
+pub const PUSH_FADES: f32 = 1.5;
+
+/// Seconds the chips of a Blackjack lie on the table: long enough to read "BlackJack!".
+const BLACKJACK_REST: f32 = 1.0;
 
 /// Seconds until the news about the tables disappears. The next bet clears it earlier.
 const NEWS_TIME: f32 = 5.0;
@@ -56,8 +62,12 @@ pub struct Shown {
     pub hands: Vec<ShownHand>,
     /// The hand the player is playing right now, counted from 0.
     pub active: Option<usize>,
+    /// How long the sign has said that the dealer has Blackjack, in seconds.
+    pub dealer_blackjack: Option<f32>,
     /// The messages at the left edge of the table, one per line.
     pub messages: Vec<String>,
+    /// What became of the insurance. It stands where the question for it stood.
+    pub insurance: Option<String>,
     /// News about the tables, one per line. It stays when the next round starts, but only for
     /// `NEWS_TIME`.
     pub notices: Vec<String>,
@@ -66,15 +76,24 @@ pub struct Shown {
     pub stats: Stats,
 }
 
+/// What slides out of the bet when its hand is settled. All other hands only have a number.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Word {
+    /// "Push!": it stays there and fades away.
+    Push,
+    /// "BlackJack!": it goes to the player together with the chips.
+    Blackjack,
+}
+
 /// One hand of the player on the table.
 pub struct ShownHand {
     /// Its cards.
     pub hand: Hand,
     /// The chips bet on it.
     pub bet: u32,
-    /// Says how the hand ended once it is settled. Only a push has one: a win or a loss shows
-    /// its flying number.
-    pub result: Option<String>,
+    /// The word for its result, and how long it has been there, in seconds; below 0 it waits
+    /// for the hands before it.
+    pub word: Option<(Word, f32)>,
 }
 
 /// Which bet a result number belongs to.
@@ -124,8 +143,6 @@ pub struct Playback {
     moving: Option<Event>,
     /// Seconds until the next event.
     pause: f32,
-    /// Seconds that "Push!" still needs to be read.
-    push_left: f32,
     /// Seconds until the news about the tables disappears.
     news_left: f32,
 }
@@ -142,7 +159,9 @@ impl Playback {
                 hole_hidden: false,
                 hands: Vec::new(),
                 active: None,
+                dealer_blackjack: None,
                 messages: Vec::new(),
+                insurance: None,
                 notices: Vec::new(),
                 stats: rules.game_stats().clone(),
             },
@@ -155,7 +174,6 @@ impl Playback {
             waiting: VecDeque::new(),
             moving: None,
             pause: 0.0,
-            push_left: 0.0,
             news_left: 0.0,
         };
         playback.catch_up(rules);
@@ -232,9 +250,32 @@ impl Playback {
             || self.purple.is_moving()
     }
 
-    /// False while "Push!" hasn't been on the table long enough to be read.
-    pub fn push_is_read(&self) -> bool {
-        self.push_left == 0.0
+    /// The whole bet of this round while at least one of its chips still lies there.
+    pub fn bet_on_the_table(&self) -> Option<u32> {
+        let lies_there = !self.stakes.is_empty() || self.gold.bet().is_some();
+        // The gold chip counts as placed while it still flies; then there are no hands yet.
+        (lies_there && !self.shown.hands.is_empty()).then(|| self.shown.stake())
+    }
+
+    /// False until every "Push!" has faded away and the sign with the dealer's Blackjack could
+    /// be read.
+    pub fn words_are_read(&self) -> bool {
+        let pushes = self.shown.hands.iter().filter_map(|hand| match hand.word {
+            Some((Word::Push, seconds)) => Some(seconds),
+            // It leaves with the chips, and the game waits for them anyway.
+            Some((Word::Blackjack, _)) | None => None,
+        });
+        pushes
+            .chain(self.shown.dealer_blackjack)
+            .all(|seconds| seconds >= WORD_TIME)
+    }
+
+    /// Where the bet of a single settled hand is, until it has arrived at the player or the
+    /// dealer.
+    pub fn leaving_bet(&self) -> Option<Vec3> {
+        let mut chips = self.settled.iter().chain(self.gold.settled());
+        let bet = chips.find(|chip| chip.paid.is_none() && chip.mover.is_moving())?;
+        Some(bet.mover.pose().position)
     }
 
     /// The chips as the player sees them: without the results that are still on their way,
@@ -247,7 +288,8 @@ impl Playback {
     /// Takes the events of a new action. The messages of the last one disappear.
     pub fn play(&mut self, events: Vec<Event>) {
         self.shown.messages.clear();
-        self.push_left = 0.0;
+        self.shown.insurance = None;
+        self.shown.dealer_blackjack = None;
         self.waiting.extend(events);
         // The chip of a new bet lands first, then come the cards.
         self.pause = match self.waiting.front() {
@@ -275,7 +317,11 @@ impl Playback {
     pub fn update(&mut self, seconds: f32, rules: &Blackjack, texts: &Texts) {
         // Reading takes just as long when everything moves faster, so the speed doesn't count
         // here.
-        self.push_left = (self.push_left - seconds).max(0.0);
+        for hand in &mut self.shown.hands {
+            hand.word = hand.word.map(|(word, shown)| (word, shown + seconds));
+        }
+        let sign = &mut self.shown.dealer_blackjack;
+        *sign = sign.map(|shown| shown + seconds);
         self.news_left = (self.news_left - seconds).max(0.0);
         if self.news_left == 0.0 {
             self.shown.notices.clear();
@@ -319,6 +365,9 @@ impl Playback {
         for chip in &mut self.settled {
             chip.mover.finish();
         }
+        for hand in &mut self.shown.hands {
+            hand.word = hand.word.map(|(word, shown)| (word, shown.max(0.0)));
+        }
         self.pause = 0.0;
         self.catch_up(rules);
         // If that collected the cards, they are on the pile at once, too.
@@ -355,13 +404,13 @@ impl Playback {
             Phase::PlayerTurn { hand } => Some(hand),
             _ => None,
         };
-        // The rules know nothing about the result texts, so each hand keeps its own.
-        let results: Vec<Option<String>> = shown.hands.drain(..).map(|hand| hand.result).collect();
+        // The rules know nothing about the words, so each hand keeps its own.
+        let words: Vec<_> = shown.hands.drain(..).map(|hand| hand.word).collect();
         for (index, player) in rules.hands().iter().enumerate() {
             shown.hands.push(ShownHand {
                 hand: player.hand.clone(),
                 bet: player.bet,
-                result: results.get(index).cloned().flatten(),
+                word: words.get(index).copied().flatten(),
             });
         }
     }
@@ -418,21 +467,32 @@ impl Playback {
         }
     }
 
-    /// Settles a hand: its chips and its result number start on their way. A push has no number.
-    fn glide(&mut self, hand: usize, hands: usize, bet: u32, payout: u32, texts: &Texts) {
+    /// Settles a hand: its chips, its result number and its word start on their way. A push has
+    /// no number.
+    fn glide(
+        &mut self,
+        (hand, hands): (usize, usize),
+        outcome: Outcome,
+        bet: u32,
+        payout: u32,
+        texts: &Texts,
+    ) {
+        let (word, rest) = match outcome {
+            Outcome::Push => (Some(Word::Push), REST),
+            // Reading takes just as long when the chips move faster.
+            Outcome::Blackjack => (Some(Word::Blackjack), BLACKJACK_REST * self.speed),
+            Outcome::Win | Outcome::Loss | Outcome::Surrender => (None, REST),
+        };
+        self.shown.hands[hand].word = word.map(|word| (word, -NEXT_HAND * hand as f32));
         if self.gold.bet().is_some() {
             // An all-in is always a single hand: nothing is left for a split.
-            self.gold.settle(payout);
+            self.gold.settle(payout, rest);
         } else {
             let stakes = self.stakes.take(hand);
             self.settled
-                .extend(settle(hands, hand, &stakes, bet, payout));
+                .extend(settle(hands, hand, &stakes, bet, payout, rest));
         }
-        if payout == bet {
-            // There is no number to send, so a text says it.
-            self.shown.hands[hand].result = Some(texts.get("push"));
-            self.push_left = PUSH_TIME;
-        } else {
+        if payout != bet {
             self.send_number(Source::Hand { hand, hands }, bet, payout, texts);
         }
     }
@@ -440,7 +500,7 @@ impl Playback {
     /// Settles the insurance: `payout` comes back for it, nothing when it is lost.
     fn settle_insurance(&mut self, payout: u32, texts: &Texts) {
         if let Some(cost) = self.purple.bet() {
-            self.purple.settle(payout);
+            self.purple.settle(payout, REST);
             self.send_number(Source::Insurance, cost, payout, texts);
         }
     }
@@ -477,7 +537,7 @@ impl Playback {
                 shown.hands = vec![ShownHand {
                     hand: Hand::new(),
                     bet,
-                    result: None,
+                    word: None,
                 }];
                 // In an all-in the gold chip lies on the oval instead.
                 if !all_in {
@@ -490,18 +550,20 @@ impl Playback {
                 shown.dealer = rules.dealer().clone();
                 shown.hole_hidden = true;
             }
-            Event::InsuranceNotAffordable => self.say(texts.get("insurance-not-affordable")),
+            Event::InsuranceNotAffordable => {
+                shown.insurance = Some(texts.get("insurance-not-affordable"));
+            }
             Event::InsuranceTaken { cost, chips_left } => {
                 shown.chips = chips_left;
                 let values = [("cost", cost.into()), ("left", chips_left.into())];
-                self.say(texts.with("insurance-taken", &values));
+                shown.insurance = Some(texts.with("insurance-taken", &values));
             }
             // First the dealer turns over the card, so the player sees why: the insurance is
             // paid with `BlackjackSettled`, which always follows.
             Event::InsuranceWon { .. } => {}
             Event::InsuranceLost { .. } => {
                 self.settle_insurance(0, texts);
-                self.say(texts.get("insurance-lost"));
+                self.shown.insurance = Some(texts.get("insurance-lost"));
             }
             Event::BlackjackSettled {
                 outcome,
@@ -510,36 +572,28 @@ impl Playback {
                 dealer,
             } => {
                 shown.reveal(dealer);
-                self.glide(0, 1, bet, payout, texts);
-                let message = match outcome {
-                    Outcome::Push => texts.get("blackjack-push"),
-                    Outcome::Blackjack => texts.get("blackjack-win"),
-                    _ => texts.get("blackjack-lose"),
-                };
+                // When the player doesn't win with a Blackjack, the dealer has one.
+                shown.dealer_blackjack = (outcome != Outcome::Blackjack).then_some(0.0);
+                self.glide((0, 1), outcome, bet, payout, texts);
                 // A lost insurance is long gone, so this one is won.
                 if let Some(cost) = self.purple.bet() {
                     self.settle_insurance(insurance_payout(cost), texts);
-                    self.shown.messages = vec![message, texts.get("insurance-won")];
-                } else {
-                    self.shown.messages.push(message);
+                    self.shown.insurance = Some(texts.get("insurance-won"));
                 }
             }
-            Event::Hit { hands, .. } => shown.set_cards(hands),
-            Event::Bust { .. } => self.say(texts.get("bust")),
+            // Cards and chips show what happened.
+            Event::Hit { hands, .. }
+            | Event::Doubled { hands, .. }
+            | Event::Split { hands, .. } => shown.set_cards(hands),
             Event::TwentyOne { .. } => self.say(texts.get("twenty-one")),
-            // Nothing new on the table; what follows shows enough.
-            Event::Stood { .. } | Event::Surrendered { .. } => {}
-            Event::Doubled { hands, .. } => {
-                shown.set_cards(hands);
-                self.say(texts.get("doubled"));
-            }
-            Event::Split { hands, .. } => {
-                shown.set_cards(hands);
-                self.say(texts.get("split"));
-            }
+            // Nothing new on the table; what follows shows enough. A total over 21 is red.
+            Event::Stood { .. }
+            | Event::Surrendered { .. }
+            | Event::Bust { .. }
+            | Event::DealerBust => {}
             Event::NextHand { hand, .. } => {
                 shown.active = Some(hand);
-                // "Bust!" or "21! Stand" belonged to the hand before.
+                // "21! Stand" belonged to the hand before.
                 shown.messages.clear();
             }
             Event::DealerReveals { dealer } => {
@@ -547,16 +601,15 @@ impl Playback {
                 shown.messages.clear();
             }
             Event::DealerDraws { dealer } => shown.dealer = dealer,
-            Event::DealerBust => self.say(texts.get("dealer-bust")),
             Event::HandSettled {
                 hand,
                 of,
+                outcome,
                 bet,
                 payout,
-                ..
             } => {
                 shown.active = None;
-                self.glide(hand, of, bet, payout, texts);
+                self.glide((hand, of), outcome, bet, payout, texts);
             }
             Event::RoundEnded { chips } => shown.chips = chips,
             Event::TableUnlocked { table } => {
@@ -591,7 +644,7 @@ impl Shown {
         let mut new_hand = ShownHand {
             hand: Hand::new(),
             bet: old.bet,
-            result: None,
+            word: None,
         };
         new_hand.hand.add(old.hand.split_off());
         self.hands.insert(hand + 1, new_hand);
@@ -623,15 +676,17 @@ fn deal_last(cards: &mut TableCards, hand: usize, hands: &[Hand], sideways: bool
 fn pause_after(event: &Event) -> f32 {
     match event {
         // A card has landed; its movement was most of the wait.
-        Event::Dealt { .. } | Event::DealerReveals { .. } | Event::DealerDraws { .. } => CARD_PAUSE,
-        // Something to read.
+        Event::Dealt { .. }
+        | Event::Doubled { .. }
+        | Event::Split { .. }
+        | Event::DealerReveals { .. }
+        | Event::DealerDraws { .. } => CARD_PAUSE,
+        // Something to read: a message, or a total that has turned red.
         Event::InsuranceNotAffordable
         | Event::InsuranceTaken { .. }
         | Event::InsuranceLost { .. }
         | Event::Bust { .. }
         | Event::TwentyOne { .. }
-        | Event::Doubled { .. }
-        | Event::Split { .. }
         | Event::DealerBust => PAUSE,
         // The rest belongs together with the event that follows.
         _ => 0.0,
@@ -668,8 +723,10 @@ mod tests {
     #[test]
     fn leaving_a_round_clears_the_table_and_lays_out_the_decoration() {
         let (rules, _, mut playback) = table_with_a_bet();
+        assert_eq!(playback.bet_on_the_table(), Some(100));
         playback.leave(&rules);
         assert!(playback.stakes.is_empty() && playback.shown.stake() == 0);
+        assert_eq!(playback.bet_on_the_table(), None);
         assert_eq!(playback.settled.len(), 1);
         for _ in 0..200 {
             playback.move_in_menu(0.02);
@@ -703,11 +760,11 @@ mod tests {
 
     #[test]
     fn only_a_push_has_a_text() {
-        for (outcome, payout, text) in [
-            (Outcome::Win, 200, None),
-            (Outcome::Loss, 0, None),
-            (Outcome::Surrender, 50, None),
-            (Outcome::Push, 100, Some("Push!")),
+        for (outcome, payout, push) in [
+            (Outcome::Win, 200, false),
+            (Outcome::Loss, 0, false),
+            (Outcome::Surrender, 50, false),
+            (Outcome::Push, 100, true),
         ] {
             let (rules, texts, mut playback) = table_with_a_bet();
             let settled = Event::HandSettled {
@@ -718,16 +775,20 @@ mod tests {
                 payout,
             };
             playback.show(settled, &rules, &texts);
-            assert_eq!(playback.shown.hands[0].result.as_deref(), text);
+            let word = playback.shown.hands[0].word;
+            assert_eq!(word, push.then_some((Word::Push, 0.0)));
+            assert_eq!(playback.bet_on_the_table(), None);
             // Without a text there is a number on its way, and never both.
-            assert_eq!(playback.glides.is_empty(), text.is_some());
+            assert_eq!(playback.glides.is_empty(), push);
             assert!(playback.shown.messages.is_empty());
         }
     }
 
     #[test]
     fn the_round_waits_until_its_chips_have_arrived() {
-        let (rules, texts, mut playback) = table_with_a_bet();
+        let (mut rules, texts, mut playback) = table_with_a_bet();
+        // The cards lie there until the next round, and "Push!" belongs to its hand.
+        rules.apply(Action::Bet(1)).expect("a bet");
         // A push has no number, so only its chip is on the way.
         let settled = Event::HandSettled {
             hand: 0,
@@ -741,9 +802,67 @@ mod tests {
         playback.update(1.0, &rules, &texts);
         assert!(!playback.is_running());
         // The chip is back, but "Push!" stays a little longer.
-        assert!(!playback.push_is_read());
-        playback.update(PUSH_TIME - 1.0, &rules, &texts);
-        assert!(playback.push_is_read());
+        assert!(!playback.words_are_read());
+        playback.update(WORD_TIME - 1.0, &rules, &texts);
+        assert!(playback.words_are_read());
+        // A push at the last hand of a split waits for the others, unless the player clicks.
+        playback.shown.hands[0].word = Some((Word::Push, -NEXT_HAND));
+        playback.update(WORD_TIME, &rules, &texts);
+        assert!(!playback.words_are_read());
+        playback.shown.hands[0].word = Some((Word::Push, -NEXT_HAND));
+        playback.finish(&rules, &texts);
+        assert_eq!(playback.shown.hands[0].word, Some((Word::Push, 0.0)));
+    }
+
+    /// A round that ends with a Blackjack right after the cards.
+    fn blackjack(outcome: Outcome, payout: u32) -> Event {
+        Event::BlackjackSettled {
+            outcome,
+            bet: 100,
+            payout,
+            dealer: Hand::new(),
+        }
+    }
+
+    #[test]
+    fn a_blackjack_can_be_read_before_it_leaves_with_the_chips() {
+        for speed in [0.5, 1.0, 3.0] {
+            let (mut rules, texts, mut playback) = table_with_a_bet();
+            rules.apply(Action::Bet(1)).expect("a bet");
+            playback.speed = speed;
+            playback.show(blackjack(Outcome::Blackjack, 250), &rules, &texts);
+            let word = playback.shown.hands[0].word;
+            assert_eq!(word, Some((Word::Blackjack, 0.0)));
+            assert!(playback.shown.messages.is_empty());
+            assert_eq!(playback.shown.dealer_blackjack, None);
+            let start = playback.leaving_bet().expect("the bet is on the oval");
+            playback.update(BLACKJACK_REST, &rules, &texts);
+            assert_eq!(playback.leaving_bet(), Some(start));
+            while playback.leaving_bet().is_some() {
+                playback.update(0.01, &rules, &texts);
+            }
+            // Nothing else is left to wait for.
+            assert!(!playback.is_running() && playback.words_are_read());
+        }
+    }
+
+    #[test]
+    fn the_sign_shows_the_blackjack_of_the_dealer_long_enough() {
+        for (outcome, payout) in [(Outcome::Loss, 0), (Outcome::Push, 100)] {
+            let (mut rules, texts, mut playback) = table_with_a_bet();
+            rules.apply(Action::Bet(1)).expect("a bet");
+            playback.show(blackjack(outcome, payout), &rules, &texts);
+            // The amount is gone, so the sign is free.
+            assert_eq!(playback.bet_on_the_table(), None);
+            assert_eq!(playback.shown.dealer_blackjack, Some(0.0));
+            assert!(playback.shown.messages.is_empty());
+            playback.update(WORD_TIME - 0.1, &rules, &texts);
+            assert!(!playback.words_are_read());
+            playback.update(0.2, &rules, &texts);
+            assert!(playback.words_are_read());
+            playback.play(Vec::new());
+            assert_eq!(playback.shown.dealer_blackjack, None);
+        }
     }
 
     #[test]
@@ -770,13 +889,14 @@ mod tests {
         assert!((time_to_bet(2.0) - normal / 2.0).abs() < 0.01);
         assert!((time_to_bet(0.5) - normal * 2.0).abs() < 0.01);
 
-        let (rules, texts, mut playback) = table_with_a_bet();
+        let (mut rules, texts, mut playback) = table_with_a_bet();
+        rules.apply(Action::Bet(1)).expect("a bet");
         playback.speed = 3.0;
-        playback.push_left = PUSH_TIME;
-        playback.update(PUSH_TIME - 0.1, &rules, &texts);
-        assert!(!playback.push_is_read());
+        playback.shown.hands[0].word = Some((Word::Push, 0.0));
+        playback.update(WORD_TIME - 0.1, &rules, &texts);
+        assert!(!playback.words_are_read());
         playback.update(0.2, &rules, &texts);
-        assert!(playback.push_is_read());
+        assert!(playback.words_are_read());
     }
 
     #[test]
@@ -788,10 +908,12 @@ mod tests {
         playback.update(FLIGHT / 2.0, &rules, &texts);
         // The bet counts once the chip has landed, as with any other bet.
         assert_eq!(stake_and_chips(&playback), (0, 1000));
+        assert_eq!(playback.bet_on_the_table(), None);
         assert!(playback.gold.is_moving() && !playback.table_cards.is_moving());
         playback.update(FLIGHT / 2.0, &rules, &texts);
         assert_eq!(stake_and_chips(&playback), (1000, 0));
         assert_eq!(playback.gold.bet(), Some(1000));
+        assert_eq!(playback.bet_on_the_table(), Some(1000));
         assert!(playback.stakes.is_empty() && playback.table_cards.is_moving());
     }
 
@@ -802,26 +924,20 @@ mod tests {
             cost: 50,
             chips_left: 850,
         };
-        let settled = Event::BlackjackSettled {
-            outcome: Outcome::Loss,
-            bet: 100,
-            payout: 0,
-            dealer: Hand::new(),
-        };
         playback.play(vec![
             taken,
             Event::InsuranceWon { amount: 100 },
-            settled,
+            blackjack(Outcome::Loss, 0),
             Event::RoundEnded { chips: 1000 },
         ]);
         // The chip lies there and the player reads the message; nothing is paid yet.
         playback.update(FLIGHT, &rules, &texts);
         playback.update(PAUSE / 2.0, &rules, &texts);
         assert_eq!(
-            playback.shown.messages,
-            ["You take insurance for $50, $850 left."]
+            playback.shown.insurance.as_deref(),
+            Some("You take\ninsurance\nfor $50,\n$850 left.")
         );
-        assert!(playback.glides.is_empty());
+        assert!(playback.shown.messages.is_empty() && playback.glides.is_empty());
         assert_eq!(
             (playback.purple.bet(), playback.shown_chips()),
             (Some(50), 850)
@@ -830,10 +946,10 @@ mod tests {
         playback.update(PAUSE / 2.0, &rules, &texts);
         assert!(playback.table_cards.is_moving() && playback.glides.is_empty());
         playback.update(0.2, &rules, &texts);
-        assert_eq!(
-            playback.shown.messages,
-            ["Dealer has Blackjack!", "Insurance pays!"]
-        );
+        let news = playback.shown.insurance.as_deref();
+        assert_eq!(news, Some("Insurance\npays!"));
+        assert!(playback.shown.dealer_blackjack.is_some());
+        assert!(playback.shown.messages.is_empty());
         let numbers: Vec<&str> = playback.glides.iter().map(|g| g.text.as_str()).collect();
         assert_eq!(numbers, ["−$100", "+$100"]);
         // The 150 chips that come back are still on their way.
@@ -850,7 +966,8 @@ mod tests {
         playback.play(vec![taken, Event::InsuranceLost { cost: 50 }]);
         playback.update(FLIGHT, &rules, &texts);
         playback.update(PAUSE, &rules, &texts);
-        assert_eq!(playback.shown.messages, ["No Blackjack."]);
+        let news = playback.shown.insurance.as_deref();
+        assert_eq!(news, Some("No\nBlackjack."));
         assert_eq!(playback.glides[0].text, "−$50");
         assert!(playback.purple.is_moving() && playback.purple.bet().is_none());
         assert_eq!(playback.shown_chips(), 850);

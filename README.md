@@ -12,7 +12,7 @@ A Blackjack game in Rust for one player against the dealer, with real casino rul
 - All-in before any round with all your chips; below the smallest bet ("last chance") it is the only bet left
 - The game saves itself after every action and continues where you stopped
 - Statistics for the current game and for all games: win rate, biggest win, longest win streak, Blackjacks and more
-- Settings in the graphic version: English or German, speed, window or fullscreen, resolution, VSync, a frame rate limit and your own keys
+- Settings in the graphic version: English or German, speed, window or fullscreen, resolution, edge smoothing, VSync, a frame rate limit and your own keys
 - Chips only, no real money
 
 ## Download
@@ -33,7 +33,7 @@ cd blackjack-rust
 cargo run --release --bin blackjack-console
 ```
 
-The graphic version starts with `cargo run --release`. Both versions share the same save. The action buttons appear at the bottom left, the button for the tables at the bottom right, and a small box with statistics under the shoe. Esc opens a menu. The buttons don't show their keys; the table below and the page "Keys" in the settings list them. After a result, any click or key starts the next round.
+The graphic version starts with `cargo run --release`. Both versions share the same save. The action buttons appear at the bottom left, the button for the tables at the bottom right, and a small box with statistics at the top right. Esc opens a menu. A button at the table goes down while you hold the mouse button and works when you let go. The buttons don't show their keys; the table below and the page "Keys" in the settings list them. After a result, any click or key starts the next round.
 
 Click a chip to select it. It rises and spins once. Click it again, click its original spot or click the gold oval to bet. Click bare cloth to cancel. You can change or confirm your selection during the spin. The chosen chip flies to the gold oval and the other four slide away. All five return for the next round. At the same table, the previous bet or the next smaller affordable bet comes back already raised. The gold chip at the left edge is chosen like the five and goes all-in, after a question. The purple one above it is the insurance: it rises while the dealer offers it, and a click says yes. During chip, card and result playback, a click skips ahead.
 
@@ -43,7 +43,7 @@ The graphic version starts with the main menu: Continue (with a save), New game,
 
 At the table, Esc opens a menu with Resume, Settings, Stats and Quit. It works like the main menu, and Esc closes it again.
 
-The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed is a slider you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp. VSync fits the frames to your screen, and FPS limits how many are drawn per second: 30, 60, 120, 240 or unlimited.
+The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed is a slider you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp. Edge smoothing removes the small steps along the edges of cards and chips: off, or MSAA 2×, 4× or 8×, as far as your graphics card can do it. More looks better but needs more power. VSync fits the frames to your screen, and FPS limits how many are drawn per second: 30, 60, 120, 240 or unlimited.
 
 On the page "Keys" you can give Hit, Stand, Double, Surrender, Split, All-in, Tables, Statistics and Quit another letter: press the row, then the new letter. If another action already has it, the two swap. Y and N can't be chosen, because they answer questions. The table below shows the default keys; the console version always uses them.
 
@@ -112,8 +112,12 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `playback.rs` | Shows the events one after the other: first their cards move, then their texts; the result numbers |
 | `table_cards.rs` | Every card on the table: where it lies and how it moves there (dealt, turned over, split, collected) |
 | `hud.rs` | Which texts and buttons are on each screen, and where |
+| `hud/raised.rs` | The green and red buttons at the table that look 3D |
 | `hud/settings_view.rs` | How the settings look: rows, arrows and the slider |
-| `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie |
+| `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie, how big the cloth is, and where the player sees it from |
+| `furniture.rs` | The table itself: cloth, leather rim, wooden frame and golden print |
+| `light.rs` | The casino lamp with its shadows, and how gold, wood and chips shine |
+| `sign.rs` | The small wooden sign with the whole bet of the round, or with the dealer's Blackjack |
 | `cards.rs` | Loads the card images |
 | `preview.rs` | Shows cards and chips in a separate preview without loading a game |
 | `chips.rs` | Selection, hit testing and rendering both faces of each chip |
@@ -138,24 +142,42 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 ## What's next
 
 - Check the lettering at small window sizes
-- The final look of the table
+- The rest of the look: a transparent shoe, the room and the dealer
 - Testing the finished downloads on Windows
 - More card games on the same engine, starting with Solitaire
 
 ## License
 
-The code is licensed under either of
+The code and the artwork are licensed under either of
 
 - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
 - MIT license ([LICENSE-MIT](LICENSE-MIT))
 
 at your option.
 
-The card images in `assets/cards/` are not covered by this license: all rights reserved. The font and the textures keep their own licenses; see [`assets/CREDITS.md`](assets/CREDITS.md).
+The Loadout Lab logo is not covered by this license: all rights reserved. It appears on the card back (`assets/cards/back.png`) and in the `logo_3d` files under `assets/cards/parts/`. You may share it as part of this unchanged game; for your own version, please use a different card back.
+
+The fonts (SIL Open Font License) and the table cloth from Poly Haven (CC0) keep their own licenses; see [`assets/CREDITS.md`](assets/CREDITS.md).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### v0.5.0-alpha
+
+- The table is a real half-round Blackjack table now: a padded leather rim, a wooden frame, and the rules printed in gold on the cloth.
+- You see the whole table from your seat, from a bit higher and farther back.
+- A warm lamp lights the table. Gold, wood and chips shine in it, and cards, chips, the sign and the shoe throw soft shadows.
+- The small statistics stand at the top right beside the shoe, and "Choose your bet:" right above the chips.
+- Your bet stands on a small wooden sign beside the dealer's cards.
+- Hit, Stand, Double and Split are green buttons that go down when you press them, Surrender is a red one, and the button for the tables is a small casino table.
+- The table and your money stand at the top left, the money in green letters like on a bank note. Everything at the edges now stays at the edge of the window, whatever its shape.
+- Chips slide over the rim to you and back. The messages "Double!" and "Split!" are gone; cards and chips show it.
+- "Push!" slides out of the oval in orange letters and fades away, and a golden "BlackJack!" goes to you together with the chips. When the dealer has Blackjack, the small sign turns over and says so.
+- "Bust!" and "Dealer bust!" are gone; a total over 21 is red. The insurance is asked right beside the purple chip.
+- New setting: edge smoothing for cards, chips and the table, off or MSAA 2×, 4× or 8×. The game offers only what your graphics card can do and starts with 4×.
+
+Your save and your settings from an earlier version still work. The new look was played on Linux and Windows, the edge smoothing only on Windows so far.
 
 ### v0.4.1-alpha
 

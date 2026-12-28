@@ -25,18 +25,15 @@ const OVERSHOOT: f32 = 0.001;
 /// Seconds for the flight between a slot and the oval. The cards wait for it.
 pub(crate) const FLIGHT: f32 = 0.35;
 /// Seconds for the other chips to slide out of the picture.
-const LEAVE: f32 = 0.25;
+const LEAVE: f32 = 0.35;
 /// Seconds for the chips to slide back in and settle.
 const ARRIVE: f32 = 0.45;
+/// How much an arriving chip slides past its slot: about 4 mm.
+const PAST_SLOT: f32 = 0.65;
 /// How much higher the chip is halfway through its flight, in meters.
 const ARC: f32 = 0.040;
 /// How far the chip swings to the side and back during its flight: 30 degrees.
 const SWING: f32 = PI / 6.0;
-/// How far the five chips slide towards the player until nobody can see them, in meters.
-const OUT_OF_SIGHT: f32 = 0.10;
-/// How far the special chips slide to the left for that. A very wide window shows more of the
-/// table there.
-const OUT_LEFT: f32 = 0.24;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum State {
@@ -47,13 +44,10 @@ pub(super) enum State {
     Away,
 }
 
-/// The same pose out of sight: below the lower edge of the picture, or beyond the left one
-/// for the special chips.
+/// The same pose out of sight: over the leather rim to the player, below the lower edge of the
+/// picture.
 fn out_of_sight(slot: usize, pose: Pose) -> Pose {
-    let way = match slot {
-        GOLD | PURPLE => Vec3::NEG_X * OUT_LEFT,
-        _ => Vec3::Z * OUT_OF_SIGHT,
-    };
+    let way = Vec3::new(0.0, layout::OVER_RIM, layout::PLAYER_SIDE - home(slot).z);
     Pose {
         position: pose.position + way,
         ..pose
@@ -83,7 +77,11 @@ fn fly(from: Pose, to: Pose, part: f32) -> Pose {
 /// The way back into the picture: slightly past the slot, then gently back.
 fn arrive(from: Pose, to: Pose, part: f32) -> Pose {
     let rest = part - 1.0;
-    Pose::between(from, to, 1.0 + rest * rest * (2.0 * rest + 1.0))
+    Pose::between(
+        from,
+        to,
+        1.0 + rest * rest * ((PAST_SLOT + 1.0) * rest + PAST_SLOT),
+    )
 }
 
 fn destination(slot: usize, state: State) -> Pose {
@@ -262,6 +260,7 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::furniture::clears_rim;
 
     #[test]
     fn waiting_chips_are_out_of_the_picture() {
@@ -270,7 +269,7 @@ mod tests {
         let up = forward.cross(Vec3::Y).cross(forward).normalize();
         // The camera sees 45 degrees from top to bottom, so half of that below the middle.
         let edge = 22.5_f32.to_radians().tan();
-        for slot in 0..5 {
+        for slot in [0, 1, 2, 3, 4, GOLD, PURPLE] {
             for state in [State::Flat, State::Selected] {
                 let place = out_of_sight(slot, destination(slot, state)).matrix();
                 for step in 0..32 {
@@ -284,22 +283,34 @@ mod tests {
     }
 
     #[test]
-    fn new_special_chips_come_from_outside_the_picture() {
-        let eye = layout::CAMERA_EYE;
-        let forward = (layout::CAMERA_TARGET - eye).normalize();
-        let right = forward.cross(Vec3::Y).normalize();
-        // The left edge of a picture in 21:9.
-        let edge = 22.5_f32.to_radians().tan() * 21.0 / 9.0;
-        for slot in [GOLD, PURPLE] {
-            let place = destination(slot, State::Away).position;
-            let ray = place + Vec3::X * RADIUS - eye;
-            assert!(ray.dot(right) / ray.dot(forward) < -edge);
-            // It arrives in its place, and the mouse doesn't hurry it.
-            let mut motion = Motion::away(slot);
-            motion.update(slot, State::Hover, ARRIVE / 4.0);
-            assert!(motion.is_traveling() && motion.pose.position.x < home(slot).x);
-            motion.update(slot, State::Flat, ARRIVE);
-            assert_eq!(motion.pose, destination(slot, State::Flat));
+    fn chips_slide_over_the_rim_in_both_directions() {
+        for slot in [0, 1, 2, 3, 4, GOLD, PURPLE] {
+            for (mut motion, state, time) in [
+                (Motion::away(slot), State::Flat, ARRIVE),
+                (Motion::resting(slot, false), State::Away, LEAVE),
+            ] {
+                // The mouse doesn't hurry a chip on its way back.
+                if state == State::Flat {
+                    motion.update(slot, State::Hover, 0.0);
+                    assert!(motion.is_traveling() && motion.pose.position.z > home(slot).z);
+                }
+                for _ in 0..100 {
+                    motion.update(slot, state, time / 99.0);
+                    let place = motion.pose.position;
+                    assert!(clears_rim(place, RADIUS, HEIGHT), "{slot}: {place}");
+                }
+                assert_eq!(motion.pose, destination(slot, state));
+            }
+        }
+    }
+
+    #[test]
+    fn an_arriving_gold_chip_does_not_push_the_purple_one() {
+        let mut motion = Motion::away(GOLD);
+        for _ in 0..100 {
+            motion.update(GOLD, State::Flat, ARRIVE / 99.0);
+            let purple = home(PURPLE) + Vec3::Y * HEIGHT / 2.0;
+            assert!(motion.pose.position.distance(purple) > 2.0 * RADIUS);
         }
     }
 

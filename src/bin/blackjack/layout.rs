@@ -1,25 +1,41 @@
 //! Where everything lies on the table, in meters, seen from the player's seat:
 //! x points right, y up, z towards the player; the middle of the table top is (0, 0, 0).
 
-use loadoutlab_engine::glam::{Mat4, Vec3};
+use loadoutlab_engine::glam::{Mat4, Vec2, Vec3};
 use loadoutlab_engine::{Engine, Object};
 
 use crate::assets;
 use crate::cards::{self, Cards};
+use crate::furniture;
+use crate::light;
 
-/// The player's eyes: 40 cm from the middle of the table towards the player, 36 cm above it.
-// A bigger y (for example 0.6) looks down at the table more steeply.
-pub const CAMERA_EYE: Vec3 = Vec3::new(0.0, 0.36, 0.4);
+/// The player's eyes: 52 cm from the middle of the table towards the player, 62 cm above it.
+/// From there the whole table is in the picture.
+// A bigger y looks down at the table more steeply.
+pub const CAMERA_EYE: Vec3 = Vec3::new(0.0, 0.62, 0.52);
 
-/// The point the player looks at: just behind the middle of the table.
-pub const CAMERA_TARGET: Vec3 = Vec3::new(0.0, 0.0, -0.03);
+/// The point the player looks at: just before the middle of the table.
+pub const CAMERA_TARGET: Vec3 = Vec3::new(0.0, 0.0, 0.02);
 
-/// Where the main menu sees the table from: beside the seat, higher and farther away.
+/// Where the main menu sees the table from: beside the seat, lower and farther to the side.
 pub const MENU_EYE: Vec3 = Vec3::new(0.35, 0.45, 0.60);
 
 /// The point the main menu looks at. It lies left of the cards and chips, so they are on the
 /// right of the picture, beside the buttons.
 pub const MENU_TARGET: Vec3 = Vec3::new(-0.44, 0.0, 0.02);
+
+/// The cloth is a half circle with its round side towards the player: its radius, and the
+/// middle of the circle on the z axis.
+pub const CLOTH_RADIUS: f32 = 0.61;
+pub const CLOTH_MIDDLE: f32 = -0.32;
+
+/// The straight side of the cloth at the dealer: a bit behind the middle of the circle.
+pub const CLOTH_BACK: f32 = -0.36;
+
+/// Chips on their way to the player slide over the leather rim: so high, and so far on the
+/// z axis that they are below the lower edge of the picture.
+pub const OVER_RIM: f32 = 0.07;
+pub const PLAYER_SIDE: f32 = 0.43;
 
 /// Half a millimeter above the felt, so a card doesn't flicker with the table.
 const ABOVE_TABLE: f32 = 0.0005;
@@ -123,17 +139,13 @@ pub fn bet_place(hands: usize, hand: usize) -> Vec3 {
     Vec3::new(middle, ABOVE_TABLE, BETTING_SPOT.z)
 }
 
-/// The right end of the text with the whole bet: left of the oval, in the middle of its length.
-/// After a split the chips of a hand can lie there. Then the text moves up, into the gap
-/// between those chips and the dealer's cards.
-pub fn bet_text(hands: usize) -> Vec3 {
-    BETTING_SPOT
-        + if hands > 1 {
-            Vec3::new(-0.046, 0.0, -0.073)
-        } else {
-            Vec3::new(-BETTING_WIDTH / 2.0 - 0.008, 0.0, 0.0)
-        }
-}
+/// Where the sign with the whole bet stands: the middle of its lower edge, left of the dealer's
+/// cards. No bet lies there after a split, and lost chips fly over it.
+pub const BET_SIGN: Vec3 = Vec3::new(-0.092, 0.0, -0.112);
+
+/// The middle of the question for the insurance: on the plain cloth between the two special
+/// chips and the cards. It is asked before a split, so nothing else lies there.
+pub const INSURANCE_TEXT: Vec3 = Vec3::new(-0.178, 0.0, 0.016);
 
 /// Visible dimensions of the oval in meters, excluding the transparent border.
 pub const BETTING_WIDTH: f32 = 0.060;
@@ -148,6 +160,7 @@ fn betting_spot(engine: &mut Engine) -> Object {
     let texture = engine
         .load_decal(assets::path("textures/betting-spot.png"))
         .expect("could not load the betting spot");
+    engine.set_shine(texture, light::GOLD_SHINE);
     Object {
         mesh,
         texture,
@@ -155,12 +168,19 @@ fn betting_spot(engine: &mut Engine) -> Object {
     }
 }
 
+/// True for a point on the cloth, seen from above.
+fn is_cloth(point: Vec3) -> bool {
+    // The narrow straight piece at the dealer is as wide as the circle.
+    let from_middle = Vec2::new(point.x, (point.z - CLOTH_MIDDLE).max(0.0));
+    point.z >= CLOTH_BACK && from_middle.length() <= CLOTH_RADIUS
+}
+
 /// Tests the table bounds and excludes the shoe and discard pile.
-pub(super) fn on_cloth(engine: &Engine, point: loadoutlab_engine::glam::Vec2) -> bool {
+pub(super) fn on_cloth(engine: &Engine, point: Vec2) -> bool {
     let Some(floor) = engine.point_at_height(point, 0.0) else {
         return false;
     };
-    if floor.x.abs() > 0.8 || floor.z.abs() > 0.45 {
+    if !is_cloth(floor) {
         return false;
     }
     for (center, width, length, height) in [
@@ -198,14 +218,9 @@ pub(super) fn on_cloth(engine: &Engine, point: loadoutlab_engine::glam::Vec2) ->
     true
 }
 
-/// The things that never move: the table top, the shoe and the discard pile.
+/// The things that never move: the table, the shoe and the discard pile.
 pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
     let white = engine.white();
-    // One portrait tile per 20 × 30 cm keeps the weave close to its original proportions.
-    let table = engine.rectangle("fabric tile", 0.2, 0.3, [1.0; 3]);
-    let fabric = engine
-        .load_texture(assets::path("textures/table-fabric.png"))
-        .expect("could not load the table fabric");
     let shoe = engine.cuboid("shoe", 0.11, 0.09, 0.2, [0.45, 0.08, 0.08]);
     let pile_color = [0.92, 0.9, 0.85];
     let pile = engine.cuboid(
@@ -215,18 +230,7 @@ pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
         cards::LENGTH,
         pile_color,
     );
-    let mut objects = Vec::new();
-    for row in 0..3 {
-        for column in 0..8 {
-            let x = (column as f32 - 3.5) * 0.2;
-            let z = (row as f32 - 1.0) * 0.3;
-            objects.push(Object {
-                mesh: table,
-                texture: fabric,
-                transform: Mat4::from_translation(Vec3::new(x, 0.0, z)),
-            });
-        }
-    }
+    let mut objects = furniture::table(engine);
     objects.push(betting_spot(engine));
     objects.extend([
         Object {
@@ -242,4 +246,38 @@ pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
         cards.back(Mat4::from_translation(pile_top())),
     ]);
     objects
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cloth_is_round_at_the_player_and_straight_at_the_dealer() {
+        let on = |x, z| is_cloth(Vec3::new(x, 0.0, z));
+        let front = CLOTH_MIDDLE + CLOTH_RADIUS;
+        assert!(on(0.0, front - 0.001) && !on(0.0, front + 0.001));
+        assert!(on(0.0, CLOTH_BACK + 0.001) && !on(0.0, CLOTH_BACK - 0.001));
+        for side in [-1.0, 1.0] {
+            // Both corners at the dealer belong to it, the ones at the player don't.
+            assert!(on(side * (CLOTH_RADIUS - 0.001), CLOTH_BACK + 0.001));
+            assert!(!on(side * 0.5, front - 0.05));
+        }
+    }
+
+    #[test]
+    fn everything_lies_on_the_cloth() {
+        for hand in 0..4 {
+            for index in 0..5 {
+                let card = player_card(4, hand, index);
+                for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                    let corner = Vec3::new(x * cards::WIDTH, 0.0, z * cards::LENGTH) / 2.0;
+                    assert!(is_cloth(card + corner), "hand {hand}, card {index}");
+                }
+            }
+        }
+        for chip in [GOLD_CHIP, PURPLE_CHIP, INSURANCE, SHOE, DISCARD_PILE] {
+            assert!(is_cloth(chip));
+        }
+    }
 }

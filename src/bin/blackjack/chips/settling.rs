@@ -10,9 +10,9 @@ use crate::playback::NEXT_HAND;
 /// Seconds for the dealer's chip to fly to its place beside the bet.
 const PAY: f32 = 0.45;
 /// Seconds the bet and the dealer's chip lie there together.
-const REST: f32 = 0.15;
+pub const REST: f32 = 0.15;
 /// Seconds for a chip to slide to the player.
-const COLLECT: f32 = 0.40;
+const COLLECT: f32 = 0.50;
 /// Seconds for a lost bet to fly to the dealer.
 const LOSE: f32 = 0.45;
 /// From the bet to the dealer's chip: the chips are 40 mm wide, so 5 mm stay free.
@@ -28,10 +28,12 @@ pub struct SettledChip {
     pub mover: Mover,
 }
 
-/// Where the player takes and hands out the chip for `place`: below the lower edge of the
-/// picture. The chips of a doubled bet stay one behind the other on the whole way.
+/// Where the player takes and hands out the chip for `place`: beyond the leather rim, below the
+/// lower edge of the picture. The chips of a doubled bet stay one behind the other on the
+/// whole way.
 pub(super) fn at_player(place: Vec3) -> Pose {
-    Pose::at(place + Vec3::Z * 0.33)
+    let way = layout::PLAYER_SIDE - layout::BETTING_SPOT.z;
+    Pose::at(place + Vec3::new(0.0, layout::OVER_RIM, way))
 }
 
 /// Where the dealer takes and hands out the chip for `place`: above the upper edge.
@@ -45,25 +47,28 @@ fn to_player(place: Vec3) -> Move {
 }
 
 /// The chips that move when hand `hand` of `hands` is settled. `stakes` are the places of the
-/// chips the player bet on it, and `payout` is what comes back for the whole `bet`.
+/// chips the player bet on it, and `payout` is what comes back for the whole `bet`. A win lies
+/// there for `rest` seconds.
 pub fn settle(
     hands: usize,
     hand: usize,
     stakes: &[Pose],
     bet: u32,
     payout: u32,
+    rest: f32,
 ) -> Vec<SettledChip> {
     let turn = NEXT_HAND * hand as f32;
-    pay(stakes::place(hands, hand), stakes, turn, bet, payout)
+    pay(stakes::place(hands, hand), stakes, turn, bet, payout, rest)
 }
 
 /// The dealer takes the bets at `stakes`, because the player leaves the table in the middle of
 /// a round. The main menu shows more of the room behind the table, so these chips fly higher
-/// than a lost bet: above the eyes, where neither view can see them.
+/// than a lost bet: above the eyes of both views, where neither can see them.
 pub fn take_away(stakes: Vec<Pose>) -> impl Iterator<Item = SettledChip> {
-    stakes.into_iter().map(|pose| {
+    let eyes = layout::MENU_EYE.y.max(layout::CAMERA_EYE.y);
+    stakes.into_iter().map(move |pose| {
         let mut mover = Mover::new(pose);
-        let away = pose.position + Vec3::new(0.0, layout::MENU_EYE.y + 0.05, -0.60);
+        let away = pose.position + Vec3::new(0.0, eyes + 0.05, -0.60);
         mover.push(Move::to(Pose::at(away), LOSE));
         SettledChip { paid: None, mover }
     })
@@ -76,6 +81,7 @@ pub(super) fn pay(
     turn: f32,
     bet: u32,
     payout: u32,
+    rest: f32,
 ) -> Vec<SettledChip> {
     // The dealer adds the winnings to the bet. On a surrender half the bet comes back.
     let paid = if payout > bet {
@@ -93,7 +99,7 @@ pub(super) fn pay(
             mover.push(Move::to(pose, turn));
             mover.push(Move::to(at_dealer(pose.position), LOSE).lifted(ARC));
         } else {
-            let wait = if paid > 0 { PAY + REST } else { 0.0 };
+            let wait = if paid > 0 { PAY + rest } else { 0.0 };
             mover.push(Move::to(pose, turn + wait));
             mover.push(to_player(pose.position));
         }
@@ -105,7 +111,7 @@ pub(super) fn pay(
         let mut mover = Mover::new(at_dealer(beside));
         mover.push(Move::to(at_dealer(beside), turn));
         mover.push(Move::to(Pose::at(beside), PAY).lifted(ARC));
-        mover.push(Move::to(Pose::at(beside), REST));
+        mover.push(Move::to(Pose::at(beside), rest));
         mover.push(to_player(beside));
         chips.push(SettledChip {
             paid: Some(paid),
@@ -120,7 +126,10 @@ mod tests {
     use super::*;
     use crate::cards;
     use crate::chips::{HEIGHT, RADIUS, amounts};
+    use crate::furniture::clears_rim;
+    use crate::sign::room_above;
     use blackjack::payout::{Outcome, payout};
+    use loadoutlab_engine::glam::Vec2;
 
     #[test]
     fn bets_of_a_left_round_end_above_the_eyes_of_both_views() {
@@ -138,7 +147,7 @@ mod tests {
 
     /// The chips of one hand with a bet of 100, after `seconds`.
     fn after(payout: u32, seconds: f32) -> Vec<(Option<u32>, Vec3)> {
-        let mut chips = settle(1, 0, &[bet_on_the_oval()], 100, payout);
+        let mut chips = settle(1, 0, &[bet_on_the_oval()], 100, payout, REST);
         for chip in &mut chips {
             chip.mover.update(seconds);
         }
@@ -187,7 +196,7 @@ mod tests {
         let middle = stakes::place(2, 1);
         let pair = [-0.021, 0.021].map(|z| Pose::at(middle + Vec3::Z * z));
         for payout in [0, 200, 400] {
-            let mut chips = settle(2, 1, &pair, 200, payout);
+            let mut chips = settle(2, 1, &pair, 200, payout, REST);
             let bets = |chips: &[SettledChip]| [0, 1].map(|i| chips[i].mover.pose());
             for chip in &mut chips {
                 chip.mover.update(NEXT_HAND);
@@ -215,9 +224,68 @@ mod tests {
                 (bet * 2, Outcome::Win),
             ];
             for (bet, outcome) in results {
-                let chips = settle(1, 0, &[bet_on_the_oval()], bet, payout(outcome, bet));
+                let chips = settle(1, 0, &[bet_on_the_oval()], bet, payout(outcome, bet), REST);
                 // Prepared at the start, so no payout has to wait for its number.
                 assert!(known.contains(&chips[1].paid.unwrap()));
+            }
+        }
+    }
+
+    /// How far up a point is in the picture from the seat: 1 is its upper edge, -1 the lower.
+    fn height_in_picture(point: Vec3) -> f32 {
+        let eye = layout::CAMERA_EYE;
+        let forward = (layout::CAMERA_TARGET - eye).normalize();
+        let up = forward.cross(Vec3::Y).cross(forward).normalize();
+        let ray = point - eye;
+        ray.dot(up) / ray.dot(forward) / 22.5_f32.to_radians().tan()
+    }
+
+    #[test]
+    fn chips_come_and_go_beyond_the_edges_of_the_picture() {
+        for (hands, hand) in (1..=4).flat_map(|hands| (0..hands).map(move |hand| (hands, hand))) {
+            for offset in [-0.021, 0.0, 0.021] {
+                let place = stakes::place(hands, hand) + Vec3::Z * offset;
+                let far = at_player(place).position - Vec3::Z * RADIUS;
+                assert!(height_in_picture(far + Vec3::Y * HEIGHT / 2.0) < -1.0);
+                let near = at_dealer(place).position + Vec3::Z * RADIUS;
+                assert!(height_in_picture(near - Vec3::Y * HEIGHT / 2.0) > 1.0);
+            }
+        }
+    }
+
+    #[test]
+    fn chips_fly_over_the_sign_with_the_bet() {
+        let reach = Vec2::splat(RADIUS);
+        for (hands, hand) in (1..=4).flat_map(|hands| (0..hands).map(move |hand| (hands, hand))) {
+            let middle = stakes::place(hands, hand);
+            let pair = [-0.021, 0.0, 0.021].map(|z| Pose::at(middle + Vec3::Z * z));
+            // Lost bets on their way to the dealer, and what the dealer pays.
+            for payout in [0, 200] {
+                let mut chips = settle(hands, hand, &pair, 100, payout, REST);
+                for _ in 0..600 {
+                    for chip in &mut chips {
+                        chip.mover.update(0.005);
+                        let place = chip.mover.pose().position;
+                        let room = room_above(place, reach);
+                        assert!(
+                            room.is_none_or(|room| room > HEIGHT),
+                            "{hands} {hand}: {place}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn chips_on_their_way_to_the_player_clear_the_rim() {
+        for (hands, hand) in (1..=4).flat_map(|hands| (0..hands).map(move |hand| (hands, hand))) {
+            let mut mover = Mover::new(Pose::at(stakes::place(hands, hand)));
+            mover.push(to_player(mover.pose().position));
+            while mover.is_moving() {
+                mover.update(0.005);
+                let place = mover.pose().position;
+                assert!(clears_rim(place, RADIUS, HEIGHT), "{hands} {hand}: {place}");
             }
         }
     }

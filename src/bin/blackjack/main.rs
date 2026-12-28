@@ -9,14 +9,17 @@ mod assets;
 mod camera;
 mod cards;
 mod chips;
+mod furniture;
 mod hud;
 mod keys;
 mod layout;
+mod light;
 mod menu;
 mod playback;
 mod preview;
 mod settings;
 mod settings_menu;
+mod sign;
 mod table_cards;
 mod texts;
 
@@ -33,19 +36,20 @@ use camera::Camera;
 use cards::Cards;
 use chips::special::Ready;
 use chips::{Chips, Target};
-use hud::{Click, Hud, Place};
+use hud::{Click, Hud, Look, Place};
 use keys::{Command, YES, upper_case};
 use menu::{MenuItem, TableItem};
 use playback::Playback;
 use settings::Settings;
 use settings_menu::{KeyRow, Row, SettingsMenu};
+use sign::BetSign;
 use texts::Texts;
 
 /// The font of all texts, in the `assets` folder.
 const FONT: &str = "fonts/Fredoka-Medium.ttf";
 
 /// How long a result stays on the table before the next round starts by itself, in seconds at
-/// normal speed. After a push it can take longer (see `Playback::push_is_read`).
+/// normal speed. After a push it can take longer (see `Playback::words_are_read`).
 const RESULT_TIME: f32 = 0.5;
 
 /// The longest name the player can type, in characters.
@@ -148,8 +152,12 @@ struct BlackjackGame {
     chips: Chips,
     /// The table whose bets stand on the chips; it doesn't change during a round.
     chip_table: u32,
-    /// The table top, the shoe and the discard pile; they never move.
+    /// The table, the shoe and the discard pile; they never move.
     furniture: Vec<Object>,
+    /// The small sign with the whole bet of the round, and with the dealer's Blackjack.
+    sign: BetSign,
+    /// What the displays at the table need from the assets.
+    look: Look,
     /// What the player has seen so far, and the events still to come.
     playback: Playback,
     /// True while the game asks whether the player really wants to go all-in.
@@ -160,6 +168,8 @@ struct BlackjackGame {
     save_error: Option<String>,
     /// The buttons on the screen right now; `show` puts them there.
     buttons: Vec<hud::Button>,
+    /// The raised button the mouse holds down. It works when the mouse lets go of it.
+    held: Option<Click>,
 }
 
 impl Game for BlackjackGame {
@@ -173,13 +183,17 @@ impl Game for BlackjackGame {
         engine
             .load_font(assets::path(FONT))
             .unwrap_or_else(|error| panic!("could not load {FONT}: {error}"));
+        engine.set_light(light::CASINO_LAMP);
         let settings = Settings::load();
         engine.set_vsync(settings.vsync);
         engine.set_frame_rate(settings.frame_rate);
+        engine.set_smoothing(settings.smoothing);
         let texts = Texts::load(settings.language, &settings.keys);
         let cards = Cards::load(engine);
         let chips = Chips::load(engine);
         let furniture = layout::furniture(engine, &cards);
+        let sign = BetSign::load(engine);
+        let look = Look::load(engine);
         // The same save as the console version.
         let data = save::load();
         let has_save = data.is_some();
@@ -199,16 +213,21 @@ impl Game for BlackjackGame {
             chips,
             chip_table: 1,
             furniture,
+            sign,
+            look,
             playback,
             asks_all_in: false,
             result_time: 0.0,
             save_error: None,
             buttons: Vec::new(),
+            held: None,
         }
     }
 
     /// Turns a key into what it means on the screen the player looks at.
     fn key_pressed(&mut self, key: Key, engine: &mut Engine) {
+        // The key may change what the held button means.
+        self.held = None;
         if self.can_select_chip() {
             match key {
                 Key::ArrowLeft | Key::ArrowRight => {
@@ -279,7 +298,13 @@ impl Game for BlackjackGame {
             }
             return;
         }
-        match self.button_at(engine, position).map(|button| button.click) {
+        let button = self.button_at(engine, position);
+        // A raised button goes down first (see `let_go`).
+        if let Some(button) = button.filter(|button| matches!(button.place, Place::Area(..))) {
+            self.held = Some(button.click);
+            return;
+        }
+        match button.map(|button| button.click) {
             Some(Click::Key(key)) => self.key_pressed(key, engine),
             Some(Click::Item(item)) => self.choose(item, engine),
             Some(Click::TableItem(item)) => self.choose_at_table(item, engine),
@@ -302,6 +327,7 @@ impl Game for BlackjackGame {
         let (eye, target) = self.camera.view();
         engine.set_camera(eye, target);
         self.drag_speed(engine);
+        self.let_go(engine);
         let speed = self.settings.current.pace();
         self.playback.speed = speed;
         self.chips.selection.speed = speed;
@@ -314,7 +340,7 @@ impl Game for BlackjackGame {
         if self.waits_after_round() {
             // The result stays for a moment, then the next round starts.
             self.result_time += seconds * speed;
-            if self.result_time >= RESULT_TIME && self.playback.push_is_read() {
+            if self.result_time >= RESULT_TIME && self.playback.words_are_read() {
                 self.act(Action::NextRound);
             }
         }
@@ -532,6 +558,10 @@ impl BlackjackGame {
 
     /// The button at this point of the screen, if there is one.
     fn button_at(&self, engine: &Engine, position: Vec2) -> Option<&hud::Button> {
+        let raised = |button: &&hud::Button| button.place.area_contains(position);
+        if let Some(button) = self.buttons.iter().find(raised) {
+            return Some(button);
+        }
         // Labels lie over plates. A label that is no button lets the click through.
         let label = engine.label_at(position).map(Place::Label);
         let plate = engine.plate_at(position).map(Place::Plate);
@@ -539,6 +569,26 @@ impl BlackjackGame {
             .into_iter()
             .flatten()
             .find_map(|place| self.buttons.iter().find(|button| button.place == place))
+    }
+
+    /// The raised button under the mouse works once the mouse lets go of it. Whoever moves away
+    /// from it first has changed their mind.
+    fn let_go(&mut self, engine: &mut Engine) {
+        if engine.mouse_held() {
+            return;
+        }
+        let Some(held) = self.held.take() else {
+            return;
+        };
+        let under_mouse = engine
+            .mouse()
+            .and_then(|mouse| self.button_at(engine, mouse))
+            .map(|button| button.click);
+        if under_mouse == Some(held)
+            && let Click::Key(key) = held
+        {
+            self.key_pressed(key, engine);
+        }
     }
 
     /// Starts a new game for this player; it replaces the old save.
@@ -640,7 +690,8 @@ impl BlackjackGame {
 
     /// Opens the settings from the menu at the table or from the main menu.
     fn open_settings(&mut self, engine: &Engine) {
-        self.settings.open(self.is_outside(), engine.screen());
+        let (screen, smoothings) = (engine.screen(), engine.smoothings());
+        self.settings.open(self.is_outside(), screen, smoothings);
         self.screen = Screen::Settings;
     }
 
@@ -671,6 +722,7 @@ impl BlackjackGame {
             | Row::Speed
             | Row::Window
             | Row::Resolution
+            | Row::Smoothing
             | Row::Vsync
             | Row::FrameRate => {}
             Row::Keys => {
@@ -696,6 +748,7 @@ impl BlackjackGame {
         }
         engine.set_vsync(now.vsync);
         engine.set_frame_rate(now.frame_rate);
+        engine.set_smoothing(now.smoothing);
         if let Err(error) = now.store() {
             let values = [("error", error.to_string().into())];
             self.save_error = Some(self.texts.with("settings-not-saved", &values));
@@ -757,6 +810,7 @@ impl BlackjackGame {
         self.has_save = data.is_some();
         self.rules = game_from(data, all_time);
         self.playback.leave(&self.rules);
+        self.sign.hide();
         self.chips.selection.rest();
         self.asks_all_in = false;
         self.result_time = 0.0;
@@ -865,6 +919,8 @@ impl BlackjackGame {
             settings: &self.settings,
             chip_selected: self.chips.selection.confirmed().is_some(),
             asks_all_in: self.asks_all_in,
+            held: self.held,
+            look: self.look,
         };
         // The texts belong to one of the two views, so they wait until the picture is there.
         let hud = if self.camera.is_moving() {
@@ -873,10 +929,11 @@ impl BlackjackGame {
             hud::hud(engine, &view)
         };
         engine.plates = hud.plates;
+        engine.pictures = hud.pictures;
         engine.labels = hud.labels;
-        engine
-            .labels
-            .extend(self.save_error.as_deref().map(hud::warning));
+        if let Some(error) = &self.save_error {
+            engine.labels.push(hud::warning(engine, error));
+        }
         self.buttons = hud.buttons;
         if !self.chips.selection.in_round {
             self.chip_table = self.rules.table();
@@ -896,6 +953,12 @@ impl BlackjackGame {
         let bets = table::bets(self.chip_table);
         self.chips.draw(engine, bets);
         self.chips.draw_round(engine, bets, &self.playback);
+        let bet = self.playback.bet_on_the_table();
+        let bet = bet.map(|bet| self.texts.with("bet", &[("bet", bet.into())]));
+        let blackjack = self.playback.shown.dealer_blackjack;
+        let blackjack = blackjack.map(|_| self.texts.get("dealer-blackjack"));
+        self.sign.update(bet, blackjack, seconds);
+        self.sign.draw(engine);
         self.light_up_button(engine);
     }
 
@@ -931,6 +994,8 @@ impl BlackjackGame {
                 match button.place {
                     Place::Label(label) => engine.labels[label].plate = hud::HOVER_PLATE,
                     Place::Plate(plate) => engine.plates[plate].color = hud::CHOSEN_ROW,
+                    // It has done that itself already.
+                    Place::Area(..) => {}
                 }
             }
         }

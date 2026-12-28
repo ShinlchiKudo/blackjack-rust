@@ -4,7 +4,7 @@
 //! right. Opened from the main menu they stand at its left edge, at the table in the middle.
 
 use loadoutlab_engine::glam::Vec2;
-use loadoutlab_engine::{Anchor, Engine, Key, Label, Plate};
+use loadoutlab_engine::{Anchor, Engine, Key, Label, Plate, Smoothing};
 
 use super::{Click, DIMMED, GREEN, Hud, KEYS, MENU_TITLE, NO_PLATE, PLATE};
 use super::{TITLE_SIZE, View, WHITE};
@@ -13,14 +13,14 @@ use crate::settings::{SPEEDS, Settings};
 use crate::settings_menu::{KeyRow, Row};
 
 /// The size of a row of the list.
-const ROW: Vec2 = Vec2::new(960.0, 72.0);
+const ROW: Vec2 = Vec2::new(960.0, 66.0);
 /// The height of a row on the page with the keys: there are more of them.
 const KEY_ROW: Vec2 = Vec2::new(960.0, 62.0);
 /// How far a row lies below the one above it.
-const STEP: f32 = 84.0;
+const STEP: f32 = 77.0;
 const KEY_STEP: f32 = 72.0;
 /// The middle of the title, of the first row and of the buttons below the rows.
-const LIST: [f32; 3] = [150.0, 280.0, 904.0];
+const LIST: [f32; 3] = [140.0, 262.0, 904.0];
 const KEY_PAGE: [f32; 3] = [100.0, 205.0, 880.0];
 
 // From the left edge of a row to:
@@ -86,6 +86,12 @@ pub fn list(hud: &mut Hud, engine: &Engine, view: &View) {
                 let (width, height) = settings.resolution(menu.screen);
                 format!("{width} × {height}")
             }
+            Row::Smoothing => match settings.smoothing.among(&menu.smoothings) {
+                Smoothing::Off => texts.get("settings-off"),
+                Smoothing::Msaa2 => "MSAA 2×".to_string(),
+                Smoothing::Msaa4 => "MSAA 4×".to_string(),
+                Smoothing::Msaa8 => "MSAA 8×".to_string(),
+            },
             Row::Vsync if settings.vsync => texts.get("settings-on"),
             Row::Vsync => texts.get("settings-off"),
             Row::FrameRate => match settings.frame_rate {
@@ -163,6 +169,7 @@ fn row_plate(left: f32, y: f32, size: Vec2) -> Plate {
         center: Vec2::new(left + size.x / 2.0, y),
         size,
         color: PLATE,
+        shades: None,
     }
 }
 
@@ -175,6 +182,7 @@ fn slider(hud: &mut Hud, left: f32, y: f32, speed: u32) {
         center: Vec2::new((from + to) / 2.0, y),
         size: Vec2::new(to - from, SLIDER_HEIGHT),
         color,
+        shades: None,
     };
     hud.plates.push(line(start, end, SLIDER_REST));
     hud.plates.push(line(start, handle, WHITE));
@@ -182,6 +190,7 @@ fn slider(hud: &mut Hud, left: f32, y: f32, speed: u32) {
         center: Vec2::new(handle, y),
         size: Vec2::splat(HANDLE),
         color: WHITE,
+        shades: None,
     });
     // An invisible plate over all of it, so the thin line is easy to hit.
     let area = Plate {

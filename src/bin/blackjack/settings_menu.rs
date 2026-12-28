@@ -1,7 +1,7 @@
 //! The settings on the screen: the list, the page with the keys, and what the player has
 //! changed there. Nothing counts before "Apply".
 
-use loadoutlab_engine::Screen;
+use loadoutlab_engine::{Screen, Smoothing};
 
 use crate::keys::Command;
 use crate::settings::Settings;
@@ -13,6 +13,7 @@ pub enum Row {
     Speed,
     Window,
     Resolution,
+    Smoothing,
     Vsync,
     FrameRate,
     Keys,
@@ -22,11 +23,12 @@ pub enum Row {
 
 impl Row {
     /// All of them, from the top down.
-    pub const ALL: [Row; 8] = [
+    pub const ALL: [Row; 9] = [
         Row::Language,
         Row::Speed,
         Row::Window,
         Row::Resolution,
+        Row::Smoothing,
         Row::Vsync,
         Row::FrameRate,
         Row::Keys,
@@ -40,6 +42,7 @@ impl Row {
             Row::Speed => "settings-speed",
             Row::Window => "settings-window",
             Row::Resolution => "settings-resolution",
+            Row::Smoothing => "settings-smoothing",
             Row::Vsync => "settings-vsync",
             Row::FrameRate => "settings-frame-rate",
             Row::Keys => "settings-keys",
@@ -77,6 +80,8 @@ pub struct SettingsMenu {
     pub from_menu: bool,
     /// The screen of the game; more than it can show can't be chosen.
     pub screen: Option<Screen>,
+    /// The kinds of edge smoothing the graphics card can do; others can't be chosen.
+    pub smoothings: Vec<Smoothing>,
     /// The chosen row. The mouse and the keys share it.
     pub row: Row,
     /// The chosen row on the page with the keys.
@@ -97,6 +102,7 @@ impl SettingsMenu {
             current,
             from_menu: false,
             screen: None,
+            smoothings: vec![Smoothing::Off],
             row: Row::Language,
             key_row: KeyRow::Command(Command::Hit),
             waits_for_letter: false,
@@ -106,10 +112,11 @@ impl SettingsMenu {
     }
 
     /// Opens the list. Changes that were never applied are forgotten.
-    pub fn open(&mut self, from_menu: bool, screen: Option<Screen>) {
+    pub fn open(&mut self, from_menu: bool, screen: Option<Screen>, smoothings: &[Smoothing]) {
         *self = Self {
             from_menu,
             screen,
+            smoothings: smoothings.to_vec(),
             ..Self::new(self.current.clone())
         };
     }
@@ -145,6 +152,9 @@ impl SettingsMenu {
             Row::Vsync => settings.vsync = !settings.vsync,
             Row::Speed => settings.speed = settings.next_speed(right)?,
             Row::Resolution => settings = settings.with_next_resolution(right, self.screen)?,
+            Row::Smoothing => {
+                settings.smoothing = settings.next_smoothing(right, &self.smoothings)?;
+            }
             Row::FrameRate => settings.frame_rate = settings.next_frame_rate(right)?,
             Row::Keys | Row::Apply => return None,
         }
@@ -218,7 +228,7 @@ mod tests {
             points: (1920, 1080),
         };
         let mut menu = SettingsMenu::new(Settings::first(Some("en")));
-        menu.open(false, Some(full_hd));
+        menu.open(false, Some(full_hd), &[Smoothing::Off, Smoothing::Msaa4]);
         menu
     }
 
@@ -251,7 +261,7 @@ mod tests {
         assert!(!menu.is_possible(Row::Apply) && menu.is_possible(menu.row));
         // Without it the change is gone the next time.
         menu.step(Row::Speed, true);
-        menu.open(true, None);
+        menu.open(true, None, &[]);
         assert_eq!(menu.draft, menu.current);
         assert_eq!(menu.current.language, Language::German);
     }
@@ -259,7 +269,7 @@ mod tests {
     #[test]
     fn the_arrow_keys_skip_dimmed_rows_and_go_around() {
         let mut menu = menu();
-        assert_eq!(way(&mut menu), Row::ALL[..7]);
+        assert_eq!(way(&mut menu), Row::ALL[..8]);
         menu.step(Row::Window, true);
         // Now there is something to apply.
         assert!(way(&mut menu).contains(&Row::Apply));
@@ -293,6 +303,11 @@ mod tests {
         menu.step(Row::FrameRate, false);
         assert_eq!(menu.draft.frame_rate, Some(240));
         assert!(menu.can_step(Row::FrameRate, true));
+        // The card of this test can do two kinds of edge smoothing.
+        assert!(!menu.can_step(Row::Smoothing, true));
+        menu.step(Row::Smoothing, false);
+        assert_eq!(menu.draft.smoothing, Smoothing::Off);
+        assert!(menu.can_step(Row::Smoothing, true) && !menu.can_step(Row::Smoothing, false));
     }
 
     #[test]

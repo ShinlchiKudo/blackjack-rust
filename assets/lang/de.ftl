@@ -24,8 +24,11 @@ greeting = Willkommen, { $name }!
 
 ## Always on the screen
 
-table-and-chips = Tisch { $table } · { $chips } €
-bet = Einsatz { $bet } €
+table = Tisch { $table }
+balance = { $chips } €
+
+# The small sign with the whole bet of the round.
+bet = { $bet } €
 
 ## At the right edge of the table: the button for the tables and the stats box (this game)
 
@@ -54,6 +57,7 @@ settings-window = Anzeige
 settings-in-window = Fenster
 settings-fullscreen = Vollbild
 settings-resolution = Auflösung
+settings-smoothing = Kantenglättung
 settings-vsync = VSync
 settings-on = An
 settings-off = Aus
@@ -113,18 +117,30 @@ press-t = Drücke { $key-tables }, um den Tisch zu wechseln.
 
 ## Insurance
 
+# These stand between the special chips and the cards, so the lines must be short.
 insurance =
-    Der Dealer zeigt ein Ass.
-    Versicherung für { $cost } €?
+    Der Dealer
+    zeigt ein Ass.
+    Versicherung
+    für { $cost } €?
 insurance-not-affordable =
-    Der Dealer zeigt ein Ass.
-    Zu wenig Geld zum Versichern.
+    Der Dealer
+    zeigt ein Ass.
+    Zu wenig Geld
+    zum Versichern.
 insurance-taken =
-    Versicherung für { $cost } €,
-    dir bleiben { $left } €.
+    Versicherung
+    für { $cost } €,
+    dir bleiben
+    { $left } €.
 # The flying number shows what the insurance brings.
-insurance-won = Die Versicherung zahlt!
-insurance-lost = Kein Blackjack.
+insurance-won =
+    Die
+    Versicherung
+    zahlt!
+insurance-lost =
+    Kein
+    Blackjack.
 
 ## Yes or no: without their keys, but Y still says yes and any other key no
 
@@ -142,22 +158,19 @@ wrong-turn-key = !! Drücke { $key-hit }, { $key-stand }, { $key-double }, { $ke
 cant-double = Double geht jetzt nicht!
 cant-surrender = Surrender geht jetzt nicht!
 cant-split = Split geht jetzt nicht!
-bust = Überkauft!
 twenty-one = 21! Stand
-doubled = Double!
-split = Split!
-dealer-bust = Der Dealer hat sich überkauft!
 
 ## Results
 
 # The number that comes from a settled hand: a win flies into the total, a loss sinks.
 gain = +{ $chips } €
 loss = −{ $chips } €
-# A push has no number. This text takes the place of the bet, or after a split stands at its hand.
-push = Unentschieden!
-blackjack-win = BlackJack!
-blackjack-lose = Der Dealer hat Blackjack!
-blackjack-push = Beide haben Blackjack!
+# A push has no number. This text slides out of the oval, or after a split out of the bet of its hand.
+push = Push!
+# Slides out of the oval as well and goes to the player with the chips.
+blackjack = BlackJack!
+# Stands on the small sign beside the dealer's cards, also when both have one.
+dealer-blackjack = Blackjack!
 
 ## Game over
 

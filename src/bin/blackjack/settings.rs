@@ -5,7 +5,9 @@ use std::io;
 use std::path::PathBuf;
 
 use blackjack::save;
-use loadoutlab_engine::{Screen, SettingValue, SettingsFile, WindowMode, system_language};
+use loadoutlab_engine::{
+    Screen, SettingValue, SettingsFile, Smoothing, WindowMode, system_language,
+};
 
 use crate::keys::{Command, Keys};
 
@@ -37,6 +39,14 @@ const FRAME_RATES: [u32; 4] = [30, 60, 120, 240];
 
 /// Stands in the file instead of a frame rate: as many frames as possible.
 const UNLIMITED: &str = "unlimited";
+
+/// The kinds of edge smoothing and how they stand in the file.
+const SMOOTHINGS: [(Smoothing, &str); 4] = [
+    (Smoothing::Off, "off"),
+    (Smoothing::Msaa2, "msaa2"),
+    (Smoothing::Msaa4, "msaa4"),
+    (Smoothing::Msaa8, "msaa8"),
+];
 
 /// A language of the game.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,6 +102,9 @@ pub struct Settings {
     size: (u32, u32),
     /// The resolution in fullscreen; `None` is the one of the screen.
     resolution: Option<(u32, u32)>,
+    /// How the edges of cards and chips are smoothed. The graphics card may only be able to do a
+    /// weaker kind; then that one counts.
+    pub smoothing: Smoothing,
     /// Every frame waits for the screen.
     pub vsync: bool,
     /// The most frames per second; `None` is no limit.
@@ -165,6 +178,18 @@ impl Settings {
         limits.get(next).copied()
     }
 
+    /// The next stronger or weaker edge smoothing, or None at the end. `possible` are the kinds
+    /// this graphics card can do.
+    pub fn next_smoothing(&self, stronger: bool, possible: &[Smoothing]) -> Option<Smoothing> {
+        let now = self.smoothing.among(possible);
+        let mut kinds = possible.iter().copied();
+        if stronger {
+            kinds.find(|&kind| kind > now)
+        } else {
+            kinds.rfind(|&kind| kind < now)
+        }
+    }
+
     /// The resolution that counts on this screen: the size of the window, or the resolution in
     /// fullscreen.
     pub fn resolution(&self, screen: Option<Screen>) -> (u32, u32) {
@@ -228,6 +253,7 @@ impl Settings {
         let language = file.text("general", "language");
         let speed = file.number("general", "speed");
         let frame_rate = file.number("window", "frame_rate");
+        let smoothing = file.text("window", "smoothing");
         // Only what the game knows itself; None for everything else.
         let resolution = |name| {
             let text = file.text("window", name)?;
@@ -257,6 +283,10 @@ impl Settings {
             fullscreen: file.flag("window", "fullscreen").unwrap_or(false),
             size: resolution("size").unwrap_or(RESOLUTIONS[0]),
             resolution: resolution("resolution"),
+            smoothing: SMOOTHINGS
+                .into_iter()
+                .find(|&(_, name)| Some(name) == smoothing)
+                .map_or(Smoothing::Msaa4, |(kind, _)| kind),
             vsync: file.flag("window", "vsync").unwrap_or(true),
             frame_rate: frame_rate
                 .and_then(|rate| u32::try_from(rate).ok())
@@ -274,6 +304,11 @@ impl Settings {
         let resolution = self.resolution.map(size_text);
         let resolution = resolution.unwrap_or_else(|| OF_THE_SCREEN.to_string());
         file.set("window", "resolution", resolution.into());
+        for (kind, name) in SMOOTHINGS {
+            if kind == self.smoothing {
+                file.set("window", "smoothing", name.into());
+            }
+        }
         file.set("window", "vsync", self.vsync.into());
         let frame_rate = self.frame_rate.map(SettingValue::from);
         let frame_rate = frame_rate.unwrap_or_else(|| UNLIMITED.into());
@@ -345,6 +380,7 @@ mod tests {
             fullscreen: true,
             size: (1920, 1080),
             resolution: Some((3200, 1800)),
+            smoothing: Smoothing::Msaa8,
             vsync: false,
             frame_rate: Some(120),
             keys: Keys::default(),
@@ -367,6 +403,7 @@ mod tests {
         file.set("general", "speed", 9000.into());
         file.set("window", "size", "1x1".into());
         file.set("window", "resolution", "huge".into());
+        file.set("window", "smoothing", "msaa3".into());
         file.set("window", "vsync", 1.into());
         file.set("window", "frame_rate", 75.into());
         file.set("keys", "hit", "HH".into());
@@ -415,6 +452,24 @@ mod tests {
         }
         assert_eq!(way, [Some(240), Some(120), Some(60), Some(30)]);
         assert_eq!(settings.next_frame_rate(true), Some(Some(60)));
+    }
+
+    #[test]
+    fn the_edge_smoothing_offers_only_what_the_card_can_do() {
+        let mut settings = Settings::first(None);
+        assert_eq!(settings.smoothing, Smoothing::Msaa4);
+        let next = |settings: &Settings, stronger| {
+            settings.next_smoothing(stronger, &[Smoothing::Off, Smoothing::Msaa4])
+        };
+        assert_eq!(next(&settings, true), None);
+        assert_eq!(next(&settings, false), Some(Smoothing::Off));
+        // Chosen with a better card: here it counts as the strongest one there is.
+        settings.smoothing = Smoothing::Msaa8;
+        assert_eq!(next(&settings, true), None);
+        assert_eq!(next(&settings, false), Some(Smoothing::Off));
+        settings.smoothing = Smoothing::Off;
+        assert_eq!(next(&settings, true), Some(Smoothing::Msaa4));
+        assert_eq!(next(&settings, false), None);
     }
 
     #[test]

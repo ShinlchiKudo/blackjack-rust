@@ -11,6 +11,7 @@ pub(crate) use motion::FLIGHT;
 use motion::{Motion, State};
 
 use crate::playback::Playback;
+use crate::light;
 use crate::{assets, layout};
 
 const RADIUS: f32 = 0.020;
@@ -280,6 +281,9 @@ impl Chips {
                 .load_texture(&path)
                 .unwrap_or_else(|error| panic!("could not load {}: {error}", path.display()))
         });
+        for face in faces {
+            engine.set_shine(face, light::CHIP_SHINE);
+        }
         let mut chips = Self {
             selection: Selection::default(),
             round_slot: None,
