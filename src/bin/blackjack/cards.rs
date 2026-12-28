@@ -4,7 +4,7 @@ use std::f32::consts::PI;
 
 use blackjack::card::{Card, Rank, Suit};
 use loadoutlab_engine::glam::Mat4;
-use loadoutlab_engine::{Engine, MeshId, Object, TextureId};
+use loadoutlab_engine::{Engine, MeshId, Object, TextureId, Thing};
 
 use crate::assets;
 
@@ -42,17 +42,20 @@ impl Cards {
 
     /// The two objects of one card in the pose `transform`: the face and the back. Without a
     /// turn the card lies face up; a card face down is turned over (half a turn around z).
-    pub fn objects(&self, card: Card, transform: Mat4) -> [Object; 2] {
+    /// `thing` tells the engine which card this is; a card that never moves needs none.
+    pub fn objects(&self, card: Card, transform: Mat4, thing: Option<Thing>) -> [Object; 2] {
         let face = Object {
             mesh: self.mesh,
             texture: self.face(card),
             transform,
+            thing,
         };
         // The back is the same rectangle turned over, so it faces down while the face is up.
         let back = Object {
             mesh: self.mesh,
             texture: self.back,
             transform: turned_over(transform),
+            thing,
         };
         [face, back]
     }
@@ -63,6 +66,7 @@ impl Cards {
             mesh: self.mesh,
             texture: self.back,
             transform: place,
+            thing: None,
         }
     }
 

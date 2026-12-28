@@ -49,9 +49,10 @@ impl Game for Preview {
             (Rank::Ace, Suit::Clubs, layout::player_card(1, 0, 0)),
             (Rank::Queen, Suit::Diamonds, layout::player_card(1, 0, 1)),
         ] {
+            let place = Mat4::from_translation(position);
             engine
                 .objects
-                .extend(cards.objects(Card { rank, suit }, Mat4::from_translation(position)));
+                .extend(cards.objects(Card { rank, suit }, place, None));
         }
         let mut preview = Self {
             chips: Chips::load(engine),

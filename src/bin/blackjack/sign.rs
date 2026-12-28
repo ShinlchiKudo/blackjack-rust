@@ -113,6 +113,7 @@ impl BetSign {
             mesh: self.mesh,
             texture: self.texture,
             transform,
+            thing: Some(("sign", 0)),
         });
         for letters in letters {
             engine.objects.push(Object {
@@ -139,6 +140,7 @@ impl BetSign {
                 texture,
                 transform: Mat4::from_translation(place)
                     * Mat4::from_scale(Vec3::new(size.x, 1.0, size.y)),
+                thing: None,
             }
         });
         self.texts.insert(text.to_string(), letters);

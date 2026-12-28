@@ -6,7 +6,7 @@ pub mod special;
 pub mod stakes;
 
 use loadoutlab_engine::glam::{Mat4, Vec2, Vec3};
-use loadoutlab_engine::{Engine, MeshId, Object, Pose, TextureId};
+use loadoutlab_engine::{Engine, MeshId, Object, Pose, TextureId, Thing};
 pub(crate) use motion::FLIGHT;
 use motion::{Motion, State};
 
@@ -318,6 +318,7 @@ impl Chips {
             mesh: self.value_mesh,
             texture,
             transform: lift * Mat4::from_scale(size),
+            thing: None,
         };
         self.values.insert(text, value);
         value
@@ -336,7 +337,7 @@ impl Chips {
     pub(super) fn draw(&mut self, engine: &mut Engine, bets: [u32; 5]) {
         for (slot, bet) in bets.into_iter().enumerate() {
             let pose = self.selection.motions[slot].pose;
-            self.draw_chip(engine, slot, Some(bet), pose);
+            self.draw_chip(engine, slot, Some(bet), pose, ("chip", slot));
         }
     }
 
@@ -348,24 +349,36 @@ impl Chips {
         }
         // In an all-in none of the five is chosen, and the gold chip is the bet.
         if let Some(slot) = self.round_slot {
-            for pose in playback.stakes.poses() {
-                self.draw_chip(engine, slot, Some(bets[slot]), pose);
+            for (i, pose) in playback.stakes.poses().enumerate() {
+                self.draw_chip(engine, slot, Some(bets[slot]), pose, ("bet", i));
             }
-            for chip in &playback.settled {
+            for (i, chip) in playback.settled.iter().enumerate() {
                 let amount = chip.paid.unwrap_or(bets[slot]);
-                self.draw_chip(engine, slot, Some(amount), chip.mover.pose());
+                let pose = chip.mover.pose();
+                self.draw_chip(engine, slot, Some(amount), pose, ("settled", i));
             }
         }
-        for (slot, special) in [(GOLD, &playback.gold), (PURPLE, &playback.purple)] {
-            for (amount, pose) in special.chips() {
-                self.draw_chip(engine, slot, amount, pose);
+        let specials = [
+            (GOLD, "gold", &playback.gold),
+            (PURPLE, "purple", &playback.purple),
+        ];
+        for (slot, name, special) in specials {
+            for (i, (amount, pose)) in special.chips().enumerate() {
+                self.draw_chip(engine, slot, amount, pose, (name, i));
             }
         }
     }
 
     /// One chip with the artwork of `slot` and its amount on both sides. A special chip that is
-    /// no bet has none and shows its word.
-    fn draw_chip(&mut self, engine: &mut Engine, slot: usize, amount: Option<u32>, pose: Pose) {
+    /// no bet has none and shows its word. `thing` tells the engine which chip this is.
+    fn draw_chip(
+        &mut self,
+        engine: &mut Engine,
+        slot: usize,
+        amount: Option<u32>,
+        pose: Pose,
+        thing: Thing,
+    ) {
         let text = amount.map_or_else(|| word(slot).to_string(), |amount| number(slot, amount));
         let value = self.value(engine, text);
         for transform in motion::faces(pose) {
@@ -373,6 +386,7 @@ impl Chips {
                 mesh: self.mesh,
                 texture: self.faces[slot],
                 transform,
+                thing: Some(thing),
             });
             engine.objects.push(Object {
                 transform: transform * value.transform,

@@ -43,7 +43,7 @@ The graphic version starts with the main menu: Continue (with a save), New game,
 
 At the table, Esc opens a menu with Resume, Settings, Stats and Quit. It works like the main menu, and Esc closes it again.
 
-The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed is a slider you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp. Edge smoothing removes the small steps along the edges of cards and chips: off, or MSAA 2×, 4× or 8×, as far as your graphics card can do it. More looks better but needs more power. VSync fits the frames to your screen, and FPS limits how many are drawn per second: 30, 60, 120, 240 or unlimited.
+The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed is a slider you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp. Edge smoothing removes the small steps along the edges of cards and chips: off, MSAA 2×, 4× or 8×, as far as your graphics card can do it, or TAA. More MSAA looks better but needs more power. TAA mixes several frames: everything that lies still gets completely smooth, also fine patterns, and moving edges are a bit rougher. VSync fits the frames to your screen, and FPS limits how many are drawn per second: 30, 60, 120, 240 or unlimited.
 
 On the page "Keys" you can give Hit, Stand, Double, Surrender, Split, All-in, Tables, Statistics and Quit another letter: press the row, then the new letter. If another action already has it, the two swap. Y and N can't be chosen, because they answer questions. The table below shows the default keys; the console version always uses them.
 
@@ -162,6 +162,10 @@ The fonts (SIL Open Font License) and the table cloth from Poly Haven (CC0) keep
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
+
+### Unreleased
+
+- Edge smoothing has a new kind: TAA. It mixes several frames, so the table, cards and chips get completely smooth while they lie still. Moving cards and chips stay sharp and leave no trail. The game still starts with MSAA 4×.
 
 ### v0.5.0-alpha
 

@@ -165,6 +165,7 @@ fn betting_spot(engine: &mut Engine) -> Object {
         mesh,
         texture,
         transform: Mat4::from_translation(BETTING_SPOT),
+        thing: None,
     }
 }
 
@@ -237,11 +238,13 @@ pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
             mesh: shoe,
             texture: white,
             transform: Mat4::from_translation(SHOE),
+            thing: None,
         },
         Object {
             mesh: pile,
             texture: white,
             transform: Mat4::from_translation(DISCARD_PILE),
+            thing: None,
         },
         cards.back(Mat4::from_translation(pile_top())),
     ]);

@@ -45,6 +45,9 @@ pub enum Place {
 struct TableCard {
     /// Which card it is.
     card: Card,
+    /// Its number among all cards dealt so far. The shoe has every card six times, so this
+    /// tells the engine which of them it is.
+    number: usize,
     /// Where it lies, or where it is going.
     place: Place,
     /// Lies across its hand: the card of a double.
@@ -74,6 +77,8 @@ pub struct TableCards {
     hands: usize,
     /// Steps that wait until every card lies still.
     waiting: VecDeque<Step>,
+    /// How many cards were dealt so far.
+    dealt: usize,
 }
 
 impl TableCards {
@@ -83,6 +88,7 @@ impl TableCards {
             cards: Vec::new(),
             hands: 1,
             waiting: VecDeque::new(),
+            dealt: 0,
         }
     }
 
@@ -193,7 +199,10 @@ impl TableCards {
     pub fn objects(&self, cards: &Cards) -> Vec<Object> {
         self.cards
             .iter()
-            .flat_map(|card| cards.objects(card.card, card.mover.matrix()))
+            .flat_map(|card| {
+                let thing = ("card", card.number);
+                cards.objects(card.card, card.mover.matrix(), Some(thing))
+            })
             .collect()
     }
 
@@ -215,8 +224,10 @@ impl TableCards {
                     let up = self.pose(place, sideways, true);
                     mover.push(Move::to(up, FLIP).lifted(FLIP_LIFT));
                 }
+                self.dealt += 1;
                 self.cards.push(TableCard {
                     card,
+                    number: self.dealt,
                     place,
                     sideways,
                     mover,
@@ -261,4 +272,32 @@ impl TableCards {
 /// A card lying face down: half a turn around its long side, as in `cards.rs`.
 fn face_down() -> Quat {
     Quat::from_rotation_z(PI)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_card_twice_is_two_things() {
+        let mut table = TableCards::new();
+        let card = Card {
+            rank: Rank::Ace,
+            suit: Suit::Spades,
+        };
+        for index in 0..2 {
+            table.deal(card, Place::Player { hand: 0, index }, true, false);
+        }
+        table.finish();
+        let numbers = |table: &TableCards| -> Vec<usize> {
+            table.cards.iter().map(|card| card.number).collect()
+        };
+        assert_eq!(numbers(&table), [1, 2]);
+        // Numbers are never used again, also not after the cards are gone.
+        table.collect();
+        table.finish();
+        table.deal(card, Place::Dealer(0), true, false);
+        table.finish();
+        assert_eq!(numbers(&table), [3]);
+    }
 }

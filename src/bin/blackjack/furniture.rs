@@ -95,6 +95,7 @@ impl Shape {
             mesh,
             texture,
             transform: Mat4::IDENTITY,
+            thing: None,
         }
     }
 }

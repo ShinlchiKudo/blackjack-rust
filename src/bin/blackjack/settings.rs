@@ -41,11 +41,12 @@ const FRAME_RATES: [u32; 4] = [30, 60, 120, 240];
 const UNLIMITED: &str = "unlimited";
 
 /// The kinds of edge smoothing and how they stand in the file.
-const SMOOTHINGS: [(Smoothing, &str); 4] = [
+const SMOOTHINGS: [(Smoothing, &str); 5] = [
     (Smoothing::Off, "off"),
     (Smoothing::Msaa2, "msaa2"),
     (Smoothing::Msaa4, "msaa4"),
     (Smoothing::Msaa8, "msaa8"),
+    (Smoothing::Taa, "taa"),
 ];
 
 /// A language of the game.
@@ -394,6 +395,20 @@ mod tests {
         settings.frame_rate = None;
         settings.write(&mut file);
         assert_eq!(Settings::from_file(&file, None), settings);
+    }
+
+    #[test]
+    fn every_edge_smoothing_comes_back_from_the_file() {
+        assert_eq!(SMOOTHINGS.map(|(kind, _)| kind), Smoothing::ALL);
+        for smoothing in Smoothing::ALL {
+            let settings = Settings {
+                smoothing,
+                ..Settings::first(None)
+            };
+            let mut file = SettingsFile::default();
+            settings.write(&mut file);
+            assert_eq!(Settings::from_file(&file, None).smoothing, smoothing);
+        }
     }
 
     #[test]

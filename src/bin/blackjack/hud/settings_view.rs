@@ -91,6 +91,7 @@ pub fn list(hud: &mut Hud, engine: &Engine, view: &View) {
                 Smoothing::Msaa2 => "MSAA 2×".to_string(),
                 Smoothing::Msaa4 => "MSAA 4×".to_string(),
                 Smoothing::Msaa8 => "MSAA 8×".to_string(),
+                Smoothing::Taa => "TAA".to_string(),
             },
             Row::Vsync if settings.vsync => texts.get("settings-on"),
             Row::Vsync => texts.get("settings-off"),
