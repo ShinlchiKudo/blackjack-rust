@@ -116,7 +116,8 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `playback.rs` | Shows the events one after the other: first their cards move, then their texts; the result numbers |
 | `table_cards.rs` | Every card on the table: where it lies and how it moves there (dealt, turned over, split, collected) |
 | `hud.rs` | Which texts and buttons are on each screen, and where |
-| `hud/raised.rs` | The green and red buttons at the table that look 3D |
+| `hud/menu_view.rs` | How the main menu, the entry of the name and the menu at the table look |
+| `hud/raised.rs` | The green, red and brown buttons that look 3D |
 | `hud/settings_view.rs` | How the settings look: rows, arrows and the sliders |
 | `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie, how big the cloth is, and where the player sees it from |
 | `furniture.rs` | The table itself: cloth, leather rim, wooden frame and golden print |
@@ -170,6 +171,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 ### Unreleased
 
 - A small window with a bar shows how far loading is. The empty white window at the start is gone.
+- The menus have a new look: a golden title, and buttons in green, wood brown and red that go down when you press them.
 - The game starts with an intro, a short video with sound. Any key or click skips it.
 - New setting: the volume. It starts at 50 %.
 - Edge smoothing has a new kind: TAA. It mixes several frames, so the table, cards and chips get completely smooth while they lie still. Moving cards and chips stay sharp and leave no trail. The game still starts with MSAA 4×.

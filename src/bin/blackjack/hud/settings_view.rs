@@ -6,9 +6,10 @@
 use loadoutlab_engine::glam::Vec2;
 use loadoutlab_engine::{Anchor, DlssQuality, Engine, Key, Label, Plate, Smoothing};
 
-use super::{Click, DIMMED, GREEN, Hud, KEYS, MENU_TITLE, NO_PLATE, PLATE};
+use super::raised::Kind;
+use super::{Click, DIMMED, GREEN, Hud, KEYS, MENU_LEFT, NO_PLATE, PLATE, RaisedButton};
 use super::{TITLE_SIZE, View, WHITE};
-use super::{centered, label, row_text, side_by_side};
+use super::{centered, label, raised_row, row_text};
 use crate::settings_menu::{KeyRow, Row};
 
 /// The size of a row, in the list and on the page with the keys. Ten of them have to fit.
@@ -46,7 +47,7 @@ const LEADS_ON: &str = "…";
 /// The left edge of the rows.
 fn left_edge(outside: bool) -> f32 {
     if outside {
-        MENU_TITLE.x
+        MENU_LEFT
     } else {
         KEYS.x - ROW.x / 2.0
     }
@@ -124,13 +125,14 @@ pub fn list(hud: &mut Hud, engine: &Engine, view: &View) {
             hud.add_button(arrow, Click::Step(row, right), possible);
         }
     }
-    let apply = (
-        texts.get(Row::Apply.text()),
-        Click::Row(Row::Apply),
-        menu.is_possible(Row::Apply),
-    );
-    let back = (texts.get("key-esc-back"), Click::Key(Key::Escape), true);
-    button_row(hud, engine, left, LIST_BUTTONS, [apply, back]);
+    let apply = RaisedButton {
+        text: texts.get(Row::Apply.text()),
+        click: Click::Row(Row::Apply),
+        possible: menu.is_possible(Row::Apply),
+        kind: Kind::Green,
+    };
+    let buttons = vec![apply, back(view)];
+    raised_row(hud, engine, view, buttons, left, LIST_BUTTONS);
 }
 
 /// The page with the keys.
@@ -158,13 +160,24 @@ pub fn keys(hud: &mut Hud, engine: &Engine, view: &View) {
             ..row_text(value, left + ROW.x - NAME, y, color)
         });
     }
-    let defaults = (
-        texts.get("keys-defaults"),
-        Click::KeyRow(KeyRow::Defaults),
-        true,
-    );
-    let back = (texts.get("key-esc-back"), Click::Key(Key::Escape), true);
-    button_row(hud, engine, left, KEYS_BUTTONS, [defaults, back]);
+    let defaults = RaisedButton {
+        text: texts.get("keys-defaults"),
+        click: Click::KeyRow(KeyRow::Defaults),
+        possible: true,
+        kind: Kind::Wood,
+    };
+    let buttons = vec![defaults, back(view)];
+    raised_row(hud, engine, view, buttons, left, KEYS_BUTTONS);
+}
+
+/// The button that leads back, on both pages.
+fn back(view: &View) -> RaisedButton {
+    RaisedButton {
+        text: view.texts.get("key-esc-back"),
+        click: Click::Key(Key::Escape),
+        possible: true,
+        kind: Kind::Wood,
+    }
 }
 
 /// The title above the rows.
@@ -210,24 +223,6 @@ fn slider(hud: &mut Hud, left: f32, y: f32, row: Row, part: f32) {
         ..line(start, end, NO_PLATE)
     };
     hud.add_plate_button(area, Click::Slider(row), true);
-}
-
-/// Two buttons side by side below the rows.
-fn button_row(
-    hud: &mut Hud,
-    engine: &Engine,
-    left: f32,
-    y: f32,
-    buttons: [(String, Click, bool); 2],
-) {
-    let mut labels = buttons.each_ref().map(|(text, _, possible)| {
-        let color = if *possible { WHITE } else { DIMMED };
-        label(text.clone(), Vec2::new(0.0, y), Anchor::Left, color)
-    });
-    side_by_side(engine, &mut labels, left);
-    for (label, (_, click, possible)) in labels.into_iter().zip(buttons) {
-        hud.add_button(label, click, possible);
-    }
 }
 
 #[cfg(test)]

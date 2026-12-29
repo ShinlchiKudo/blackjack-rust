@@ -6,7 +6,6 @@
 
 ## Main menu: the buttons show no keys, Up, Down and Enter go through them
 
-welcome = Willkommen im Casino
 welcome-back = Willkommen zurück, { $name }! Du hast { $chips } €.
 menu-continue = Weiterspielen
 menu-new-game = Neues Spiel

@@ -329,20 +329,8 @@ impl Game for BlackjackGame {
             self.held = Some(button.click);
             return;
         }
-        match button.map(|button| button.click) {
-            Some(Click::Key(key)) => self.key_pressed(key, engine),
-            Some(Click::Item(item)) => self.choose(item, engine),
-            Some(Click::TableItem(item)) => self.choose_at_table(item, engine),
-            Some(Click::Row(row)) => self.press_row(row, engine),
-            Some(Click::Step(row, right)) => self.settings.step(row, right),
-            Some(Click::Slider(row)) => {
-                self.settings.row = row;
-                self.settings.drags = Some(row);
-                self.settings
-                    .slide(row, hud::slider_at(position, self.is_outside()));
-            }
-            Some(Click::KeyRow(row)) => self.settings.press_key_row(row),
-            None => {}
+        if let Some(click) = button.map(|button| button.click) {
+            self.press(click, engine);
         }
     }
 
@@ -618,10 +606,28 @@ impl BlackjackGame {
             .mouse()
             .and_then(|mouse| self.button_at(engine, mouse))
             .map(|button| button.click);
-        if under_mouse == Some(held)
-            && let Click::Key(key) = held
-        {
-            self.key_pressed(key, engine);
+        if under_mouse == Some(held) {
+            self.press(held, engine);
+        }
+    }
+
+    /// Does what a button stands for.
+    fn press(&mut self, click: Click, engine: &mut Engine) {
+        match click {
+            Click::Key(key) => self.key_pressed(key, engine),
+            Click::Item(item) => self.choose(item, engine),
+            Click::TableItem(item) => self.choose_at_table(item, engine),
+            Click::Row(row) => self.press_row(row, engine),
+            Click::Step(row, right) => self.settings.step(row, right),
+            Click::Slider(row) => {
+                self.settings.row = row;
+                self.settings.drags = Some(row);
+                if let Some(mouse) = engine.mouse() {
+                    self.settings
+                        .slide(row, hud::slider_at(mouse, self.is_outside()));
+                }
+            }
+            Click::KeyRow(row) => self.settings.press_key_row(row),
         }
     }
 
@@ -958,7 +964,9 @@ impl BlackjackGame {
             settings: &self.settings,
             chip_selected: self.chips.selection.confirmed().is_some(),
             asks_all_in: self.asks_all_in,
+            mouse: engine.mouse(),
             held: self.held,
+            chosen: self.chosen(),
             look: self.look,
         };
         // The texts belong to one of the two views, so they wait until the picture is there.
@@ -1018,13 +1026,7 @@ impl BlackjackGame {
         if moved && let Some(click) = hovered {
             self.choose_by_mouse(click);
         }
-        let chosen = match self.screen {
-            Screen::MainMenu => Some(Click::Item(self.menu_choice)),
-            Screen::TableMenu => Some(Click::TableItem(self.table_menu_choice)),
-            Screen::Settings => Some(Click::Row(self.settings.row)),
-            Screen::Keys => Some(Click::KeyRow(self.settings.key_row)),
-            _ => None,
-        };
+        let chosen = self.chosen();
         // Where a button can be chosen, only the chosen one is lit, not a second one under a
         // mouse that rests.
         let hovered = hovered.filter(|click| matches!(click, Click::Key(_) | Click::Step(..)));
@@ -1037,6 +1039,17 @@ impl BlackjackGame {
                     Place::Area(..) => {}
                 }
             }
+        }
+    }
+
+    /// The chosen button, on the screens where the arrow keys go through them.
+    fn chosen(&self) -> Option<Click> {
+        match self.screen {
+            Screen::MainMenu => Some(Click::Item(self.menu_choice)),
+            Screen::TableMenu => Some(Click::TableItem(self.table_menu_choice)),
+            Screen::Settings => Some(Click::Row(self.settings.row)),
+            Screen::Keys => Some(Click::KeyRow(self.settings.key_row)),
+            _ => None,
         }
     }
 

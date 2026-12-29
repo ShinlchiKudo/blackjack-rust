@@ -1,4 +1,4 @@
-//! The buttons at the table look like real ones: a colored face with a golden rim over a dark
+//! Buttons that look like real ones: a colored face with a golden rim over a dark
 //! edge. Under the mouse they light up, and they go down while the mouse holds them.
 
 use loadoutlab_engine::glam::Vec2;
@@ -17,20 +17,23 @@ const SIDE: f32 = 27.0;
 const RIM: f32 = 2.0;
 const SHINE: f32 = 1.5;
 
-/// The whole height of a button.
+/// The whole height of a button at the table. A higher one is the same, only bigger.
 pub const HEIGHT: f32 = FACE + EDGE;
 
-/// The rim, and how it looks while the button doesn't work.
+/// The rim, how it looks while the button is lit, and while it doesn't work.
 const GOLD: [u8; 3] = [226, 186, 100];
+const BRIGHT_GOLD: [u8; 3] = [255, 236, 170];
 const DULL_GOLD: [u8; 3] = [92, 86, 72];
 
-/// The two kinds of buttons.
+/// The kinds of buttons.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
-    /// For everything that goes on with the hand.
+    /// For everything that goes on: with the hand, with the game, and for yes.
     Green,
-    /// For giving up and for no.
+    /// For giving up, for no and for leaving.
     Red,
+    /// For everything that opens something or leads back, like the wood around the table.
+    Wood,
 }
 
 impl Kind {
@@ -40,6 +43,7 @@ impl Kind {
         match self {
             Kind::Green => [[74, 196, 98], [38, 152, 66], [28, 132, 54], [20, 104, 42]],
             Kind::Red => [[236, 92, 80], [200, 48, 42], [178, 36, 32], [138, 22, 22]],
+            Kind::Wood => [[158, 100, 58], [118, 68, 34], [102, 57, 27], [74, 39, 17]],
         }
     }
 
@@ -48,6 +52,7 @@ impl Kind {
         match self {
             Kind::Green => [8, 54, 22],
             Kind::Red => [82, 10, 10],
+            Kind::Wood => [38, 18, 7],
         }
     }
 }
@@ -56,7 +61,7 @@ impl Kind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum State {
     Ready,
-    /// Under the mouse.
+    /// Under the mouse, or chosen in a menu.
     Lit,
     /// The mouse holds it down.
     Down,
@@ -79,11 +84,12 @@ impl State {
 
 /// How wide the button for this text is.
 pub fn width(engine: &Engine, text: &str) -> f32 {
-    let label = letters(text, Vec2::ZERO, WHITE);
+    let label = letters(text, Vec2::ZERO, 1.0, WHITE);
     engine.label_width(&label) - 2.0 * Label::PADDING.x * label.size + 2.0 * SIDE
 }
 
-/// Draws a button. `center` and `size` are those of the whole button with its edge.
+/// Draws a button. `center` and `size` are those of the whole button with its edge. Everything
+/// about it grows with its height.
 pub fn draw(
     (plates, labels): (&mut Vec<Plate>, &mut Vec<Label>),
     text: &str,
@@ -97,24 +103,29 @@ pub fn draw(
         color,
         shades: None,
     };
+    let scale = size.y / HEIGHT;
     let top = center.y - size.y / 2.0;
     // A plate with these upper and lower edges, `inset` narrower on both sides.
     let between = |upper: f32, lower: f32, inset: f32, color: [f32; 4]| {
         flat(
-            Vec2::new(center.x, top + (upper + lower) / 2.0),
-            Vec2::new(size.x - 2.0 * inset, lower - upper),
+            Vec2::new(center.x, top + (upper + lower) / 2.0 * scale),
+            Vec2::new(size.x - 2.0 * inset * scale, (lower - upper) * scale),
             color,
         )
     };
     // A soft shadow from a few plates that grow.
     for spread in [2.0, 5.0, 8.0] {
-        let place = center + Vec2::new(0.0, 3.0);
-        plates.push(flat(place, size + spread, [0.0, 0.0, 0.0, 0.16]));
+        let place = center + Vec2::new(0.0, 3.0 * scale);
+        plates.push(flat(place, size + spread * scale, [0.0, 0.0, 0.0, 0.16]));
     }
     let down = if state == State::Down { WAY_DOWN } else { 0.0 };
     let bottom = down + FACE;
     let shown = |color: [u8; 3]| linear(tinted(color, state));
-    let rim = if state == State::Off { DULL_GOLD } else { GOLD };
+    let rim = match state {
+        State::Ready | State::Down => GOLD,
+        State::Lit => BRIGHT_GOLD,
+        State::Off => DULL_GOLD,
+    };
     let face = kind.face().map(shown);
     plates.push(between(down, HEIGHT, 0.0, shown(kind.edge())));
     plates.push(between(down, bottom, 0.0, linear(rim)));
@@ -130,21 +141,21 @@ pub fn draw(
         ..between(down + RIM + SHINE, bottom - RIM, RIM, face[0])
     });
 
-    let middle = Vec2::new(center.x, top + down + FACE / 2.0);
+    let middle = Vec2::new(center.x, top + (down + FACE / 2.0) * scale);
     if state == State::Off {
-        labels.push(letters(text, middle, [1.0, 1.0, 1.0, 0.35]));
+        labels.push(letters(text, middle, scale, [1.0, 1.0, 1.0, 0.35]));
     } else {
-        let shadow = middle + Vec2::new(0.0, 2.0);
-        labels.push(letters(text, shadow, [0.0, 0.0, 0.0, 0.6]));
-        labels.push(letters(text, middle, WHITE));
+        let shadow = middle + Vec2::new(0.0, 2.0 * scale);
+        labels.push(letters(text, shadow, scale, [0.0, 0.0, 0.0, 0.6]));
+        labels.push(letters(text, middle, scale, WHITE));
     }
 }
 
 /// The text of a button without a plate of its own.
-fn letters(text: &str, position: Vec2, color: [f32; 4]) -> Label {
+fn letters(text: &str, position: Vec2, scale: f32, color: [f32; 4]) -> Label {
     Label {
         plate: NO_PLATE,
-        size: TEXT_SIZE,
+        size: TEXT_SIZE * scale,
         ..super::label(text.to_string(), position, Anchor::Center, color)
     }
 }
@@ -199,8 +210,14 @@ mod tests {
 
     #[test]
     fn the_whole_button_stays_in_its_place_in_every_state() {
-        let (center, size) = (Vec2::new(200.0, 1000.0), Vec2::new(150.0, HEIGHT));
-        for state in [State::Ready, State::Lit, State::Down, State::Off] {
+        let center = Vec2::new(200.0, 1000.0);
+        let states = [State::Ready, State::Lit, State::Down, State::Off];
+        // One at the table, and a bigger one in a menu.
+        for (state, scale) in states
+            .into_iter()
+            .flat_map(|state| [(state, 1.0), (state, 1.3)])
+        {
+            let size = Vec2::new(150.0, HEIGHT * scale);
             let (mut plates, mut labels) = (Vec::new(), Vec::new());
             draw(
                 (&mut plates, &mut labels),
@@ -217,7 +234,10 @@ mod tests {
             let edge = plates[3];
             let bottom = edge.center.y + edge.size.y / 2.0;
             assert!((bottom - center.y - size.y / 2.0).abs() < 0.001);
-            assert!(labels.iter().all(|label| label.text == "Hit"));
+            for label in labels {
+                assert_eq!(label.text, "Hit");
+                assert_eq!(label.size, TEXT_SIZE * scale);
+            }
         }
     }
 

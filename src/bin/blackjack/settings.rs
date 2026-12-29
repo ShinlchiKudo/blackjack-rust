@@ -121,7 +121,7 @@ pub enum Language {
 
 impl Language {
     /// All of them, in the order of the settings.
-    const ALL: [Language; 2] = [Language::English, Language::German];
+    pub const ALL: [Language; 2] = [Language::English, Language::German];
 
     /// The short name: in the settings file, and of the file with the texts.
     pub fn code(self) -> &'static str {

@@ -8,10 +8,10 @@ use crate::assets;
 /// The picture, in the `assets` folder.
 const PICTURE: &str = "intro/loading.png";
 
-/// How many textures the game makes until it can start: cards, chips, furniture, sign and buttons,
-/// and the background of NVIDIA's part. The bar counts them. With a wrong number the game still
-/// works, but the bar jumps at the end or is full too early.
-const TEXTURES: u32 = if cfg!(feature = "dlss") { 137 } else { 136 };
+/// How many textures the game makes until it can start: cards, chips, furniture, sign, buttons,
+/// titles, and the background of NVIDIA's part. The bar counts them. With a wrong number the game
+/// still works, but the bar jumps at the end or is full too early.
+const TEXTURES: u32 = if cfg!(feature = "dlss") { 139 } else { 138 };
 
 /// The bar on the leather at the lower edge of the picture.
 const BAR: Bar = Bar {

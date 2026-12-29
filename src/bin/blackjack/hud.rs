@@ -4,10 +4,11 @@
 //! is the top left corner. Texts that belong to a hand follow its cards, and what stands at the
 //! edges of the table screen follows the edges of the window (see `Edges`).
 //!
-//! Some labels are buttons: each stands for a key, and a click on it does what that key does.
-//! The buttons of the main menu and of the settings have no keys of their own. At the table the
-//! buttons look raised (see `raised`).
+//! Some of it are buttons. Many stand for a key, and a click on them does what that key does; the
+//! ones of the menus and of the settings have no keys of their own. Most buttons look raised (see
+//! `raised`).
 
+mod menu_view;
 mod raised;
 mod settings_view;
 
@@ -23,6 +24,7 @@ use crate::keys::{Command, YES};
 use crate::layout;
 use crate::menu::{MenuItem, TableItem};
 use crate::playback::{Glide, PUSH_FADES, Playback, Shown, Source, WORD_TIME, Word};
+use crate::settings::Language;
 use crate::settings_menu::{KeyRow, Row, SettingsMenu};
 use crate::texts::Texts;
 use crate::{Screen, assets};
@@ -53,28 +55,9 @@ const MONEY_SIZE: f32 = 50.0;
 /// A problem with saving: right below the money.
 const WARNING_DOWN: f32 = 140.0;
 
-/// The title of the main menu. Everything there starts at this left edge, beside the table.
-const MENU_TITLE: Vec2 = Vec2::new(120.0, 250.0);
-
-/// The first line below the title of the main menu.
-const MENU_TEXT: f32 = 350.0;
-
-/// The first button of the main menu, and the buttons of the name entry.
-const MENU_BUTTONS: f32 = 480.0;
-const NAME_BUTTONS: f32 = 580.0;
-
-/// How far a button of the main menu lies below the one above it.
-const MENU_STEP: f32 = 88.0;
-
-/// The size of the letters on the buttons of the main menu.
-const MENU_SIZE: f32 = 48.0;
-
-/// The size of a button in the menu at the table. They stand in the middle of the screen.
-const TABLE_MENU_BUTTON: Vec2 = Vec2::new(460.0, 80.0);
-
-/// The first button of the menu at the table, and how far the next one lies below it.
-const TABLE_MENU: Vec2 = Vec2::new(960.0, 390.0);
-const TABLE_MENU_STEP: f32 = 94.0;
+/// Everything in the main menu and in the settings behind it starts at this left edge, beside the
+/// table.
+const MENU_LEFT: f32 = 120.0;
 
 /// Center of the messages on menu screens.
 const MESSAGES: Vec2 = Vec2::new(960.0, 530.0);
@@ -99,11 +82,7 @@ const TABLES_SHADOW: f32 = 12.0;
 const TABLES_WORD_UP: f32 = 8.0;
 const TABLES_WORD: f32 = 28.0;
 
-/// The space between labels one below the other.
-const COLUMN_GAP: f32 = 10.0;
-
-/// How far a row of keys lies above the next one, and the same for the raised buttons.
-const ROW_STEP: f32 = 70.0;
+/// How far a row of raised buttons lies above the next one.
 const RAISED_STEP: f32 = raised::HEIGHT + 9.0;
 
 /// The space between two keys, and between the columns of the statistics.
@@ -175,38 +154,42 @@ const STATS_ROWS: [&str; 13] = [
     "stats-highest-table",
 ];
 
-/// A button before it has its place: its text, its key and its color.
+/// A raised button before it has its place.
 #[derive(Clone)]
-struct KeyButton {
+struct RaisedButton {
     /// What it says, for example "Hit".
     text: String,
-    /// The key it stands for; "Back" and "No" are the space bar.
-    key: Key,
-    /// The color of its letters.
-    color: [f32; 4],
+    /// What it does; "Back" and "No" press the space bar.
+    click: Click,
     /// True when it works right now; otherwise it is dimmed.
     possible: bool,
-    /// How it looks as a raised button at the table.
+    /// Its color.
     kind: Kind,
 }
 
-impl KeyButton {
+impl RaisedButton {
     /// The same button in red.
-    fn red(self) -> KeyButton {
-        KeyButton {
+    fn red(self) -> RaisedButton {
+        RaisedButton {
             kind: Kind::Red,
+            ..self
+        }
+    }
+
+    /// The same button in the color of wood.
+    fn wood(self) -> RaisedButton {
+        RaisedButton {
+            kind: Kind::Wood,
             ..self
         }
     }
 }
 
-/// A button: white when it works right now, dimmed when it doesn't.
-fn button(text: String, key: Key, possible: bool) -> KeyButton {
-    let color = if possible { WHITE } else { DIMMED };
-    KeyButton {
+/// A green button that stands for a key.
+fn button(text: String, key: Key, possible: bool) -> RaisedButton {
+    RaisedButton {
         text,
-        key,
-        color,
+        click: Click::Key(key),
         possible,
         kind: Kind::Green,
     }
@@ -315,6 +298,24 @@ impl Hud {
         });
         self.plates.push(plate);
     }
+
+    /// A raised button with this middle and this size.
+    fn add_raised(&mut self, view: &View, button: RaisedButton, (center, size): (Vec2, Vec2)) {
+        let RaisedButton {
+            text,
+            click,
+            possible,
+            kind,
+        } = button;
+        let state = view.state(possible, click, (center, size));
+        let layers = (&mut self.plates, &mut self.labels);
+        raised::draw(layers, &text, (center, size), kind, state);
+        self.buttons.push(Button {
+            place: Place::Area(center, size),
+            click,
+            possible,
+        });
+    }
 }
 
 /// Everything the HUD needs to know about the game at this moment.
@@ -337,8 +338,12 @@ pub struct View<'a> {
     pub chip_selected: bool,
     /// True while the game asks whether the player really wants to go all-in.
     pub asks_all_in: bool,
+    /// Where the mouse is.
+    pub mouse: Option<Vec2>,
     /// The raised button the mouse holds down.
     pub held: Option<Click>,
+    /// The chosen button, on screens where the arrow keys go through them.
+    pub chosen: Option<Click>,
     /// What the raised buttons and the money need from the assets.
     pub look: Look,
 }
@@ -350,10 +355,12 @@ pub struct Look {
     money: FontId,
     /// The small table on the button for the tables.
     tables: TextureId,
+    /// The golden title of the main menu, in the order of `Language::ALL`.
+    titles: [TextureId; Language::ALL.len()],
 }
 
 impl Look {
-    /// Loads the second font and the picture. The font of all other texts must be loaded.
+    /// Loads the second font and the pictures. The font of all other texts must be loaded.
     pub fn load(engine: &mut Engine) -> Look {
         let money = engine
             .load_font(assets::path("fonts/NotoSerifDisplay-Black.ttf"))
@@ -361,7 +368,22 @@ impl Look {
         let tables = engine
             .load_texture(assets::path("textures/table-button.png"))
             .expect("could not load the button for the tables");
-        Look { money, tables }
+        let titles = Language::ALL.map(|language| {
+            let name = format!("textures/title-{}.png", language.code());
+            engine
+                .load_texture(assets::path(&name))
+                .unwrap_or_else(|error| panic!("could not load {name}: {error}"))
+        });
+        Look {
+            money,
+            tables,
+            titles,
+        }
+    }
+
+    /// The golden title in this language.
+    fn title(&self, language: Language) -> TextureId {
+        self.titles[language as usize]
     }
 }
 
@@ -384,17 +406,18 @@ impl Edges {
 
 impl View<'_> {
     /// How the button with this place and this meaning looks right now.
-    fn state(
-        &self,
-        engine: &Engine,
-        possible: bool,
-        click: Click,
-        (center, size): (Vec2, Vec2),
-    ) -> State {
-        let under_mouse = engine
-            .mouse()
+    fn state(&self, possible: bool, click: Click, (center, size): (Vec2, Vec2)) -> State {
+        let under_mouse = self
+            .mouse
             .is_some_and(|mouse| in_area(mouse, center, size));
-        State::new(possible, under_mouse, self.held.map(|held| held == click))
+        let state = State::new(possible, under_mouse, self.held.map(|held| held == click));
+        match (state, click) {
+            (State::Off | State::Down, _) | (_, Click::Key(_)) => state,
+            // The arrow keys can choose it, too. So only the chosen one is lit, not a second one
+            // under a mouse that rests.
+            _ if self.chosen == Some(click) => State::Lit,
+            _ => State::Ready,
+        }
     }
 }
 
@@ -407,18 +430,18 @@ pub fn hud(engine: &Engine, view: &View) -> Hud {
     match view.screen {
         // It has no texts, and the engine shows the video.
         Screen::Intro(_) => {}
-        Screen::MainMenu => main_menu(&mut hud, view),
-        Screen::NameEntry { name } => name_entry(&mut hud, engine, view, name),
+        Screen::MainMenu => menu_view::main_menu(&mut hud, view),
+        Screen::NameEntry { name } => menu_view::name_entry(&mut hud, view, name),
         Screen::Table => table(&mut hud, engine, view),
         Screen::TableMenu => {
             money(&mut hud, engine, view);
-            table_menu(&mut hud, texts);
+            menu_view::table_menu(&mut hud, view);
         }
         Screen::TableChoice => {
             money(&mut hud, engine, view);
             let question = texts.get("choose-table");
             hud.add(label(question, MESSAGES, Anchor::Center, WHITE));
-            key_rows(&mut hud, engine, table_keys(rules, texts));
+            key_rows(&mut hud, engine, view, table_keys(rules, texts));
         }
         Screen::Statistics { .. } => {
             if !view.outside {
@@ -429,8 +452,8 @@ pub fn hud(engine: &Engine, view: &View) -> Hud {
             for column in statistics(engine, rules, texts, this_game) {
                 hud.add(column);
             }
-            let back = vec![button(texts.get("key-back"), any_key, true)];
-            key_rows(&mut hud, engine, vec![back]);
+            let back = button(texts.get("key-back"), any_key, true).wood();
+            key_rows(&mut hud, engine, view, vec![vec![back]]);
         }
         Screen::Settings | Screen::Keys => {
             if !view.outside {
@@ -455,11 +478,11 @@ pub fn hud(engine: &Engine, view: &View) -> Hud {
             }
             hud.add(label(text, MESSAGES, Anchor::Center, WHITE));
             let keys = vec![
-                button(texts.get("key-main-menu"), Key::Char('M'), true),
-                button(texts.get("key-desktop"), Key::Char('D'), true),
-                button(texts.get("key-back"), any_key, true),
+                button(texts.get("key-main-menu"), Key::Char('M'), true).wood(),
+                button(texts.get("key-desktop"), Key::Char('D'), true).red(),
+                button(texts.get("key-back"), any_key, true).wood(),
             ];
-            key_rows(&mut hud, engine, vec![keys]);
+            key_rows(&mut hud, engine, view, vec![keys]);
         }
     }
     hud
@@ -497,77 +520,6 @@ fn centered(text: String, x: f32, y: f32, color: [f32; 4]) -> Label {
     Label {
         anchor: Anchor::Center,
         ..row_text(text, x, y, color)
-    }
-}
-
-/// The menu at the table: buttons of the same width, one below the other.
-fn table_menu(hud: &mut Hud, texts: &Texts) {
-    for (index, item) in TableItem::ALL.into_iter().enumerate() {
-        let center = TABLE_MENU + Vec2::Y * TABLE_MENU_STEP * index as f32;
-        let plate = Plate {
-            center,
-            size: TABLE_MENU_BUTTON,
-            color: PLATE,
-            shades: None,
-        };
-        hud.add_plate_button(plate, Click::TableItem(item), true);
-        hud.add(Label {
-            size: MENU_SIZE,
-            ..centered(texts.get(item.text()), center.x, center.y, WHITE)
-        });
-    }
-}
-
-/// The main menu: the title, whose game can go on, and the buttons one below the other.
-fn main_menu(hud: &mut Hud, view: &View) {
-    let (rules, texts) = (view.rules, view.texts);
-    hud.add(menu_title(texts));
-    if view.has_save {
-        let values = [
-            ("name", rules.name().into()),
-            ("chips", rules.chips().into()),
-        ];
-        let place = Vec2::new(MENU_TITLE.x, MENU_TEXT);
-        let text = texts.with("welcome-back", &values);
-        hud.add(label(text, place, Anchor::Left, WHITE));
-    }
-    for (index, item) in MenuItem::ALL.into_iter().enumerate() {
-        let possible = item.is_possible(view.has_save);
-        let color = if possible { WHITE } else { DIMMED };
-        let place = Vec2::new(MENU_TITLE.x, MENU_BUTTONS + MENU_STEP * index as f32);
-        let button = Label {
-            size: MENU_SIZE,
-            ..label(texts.get(item.text()), place, Anchor::Left, color)
-        };
-        hud.add_button(button, Click::Item(item), possible);
-    }
-}
-
-/// The name entry: the question, the name typed so far, and what happens to an old save.
-fn name_entry(hud: &mut Hud, engine: &Engine, view: &View, name: &str) {
-    let texts = view.texts;
-    hud.add(menu_title(texts));
-    let mut lines = vec![texts.get("ask-name"), format!("{name}{CURSOR}")];
-    if view.has_save {
-        lines.push(texts.get("save-replaced"));
-    }
-    let left = |text: String, y: f32| label(text, Vec2::new(MENU_TITLE.x, y), Anchor::Left, WHITE);
-    let mut labels: Vec<Label> = lines.into_iter().map(|line| left(line, 0.0)).collect();
-    one_below_the_other(engine, &mut labels, MENU_TEXT);
-    hud.labels.extend(labels);
-    let keys = [("key-ok", Key::Enter), ("key-esc-back", Key::Escape)];
-    let mut buttons = keys.map(|(text, _)| left(texts.get(text), NAME_BUTTONS));
-    side_by_side(engine, &mut buttons, MENU_TITLE.x);
-    for (button, (_, key)) in buttons.into_iter().zip(keys) {
-        hud.add_button(button, Click::Key(key), true);
-    }
-}
-
-/// The title of the main menu and the name entry.
-fn menu_title(texts: &Texts) -> Label {
-    Label {
-        size: TITLE_SIZE,
-        ..label(texts.get("welcome"), MENU_TITLE, Anchor::Left, WHITE)
     }
 }
 
@@ -648,7 +600,7 @@ fn tables_button(hud: &mut Hud, engine: &Engine, view: &View) {
     // The shadow around the table may reach into the margin.
     let size = TABLES_PICTURE - 2.0 * TABLES_SHADOW;
     let mut center = Edges::new(engine).bottom_right - size / 2.0;
-    let state = view.state(engine, possible, click, (center, size));
+    let state = view.state(possible, click, (center, size));
     // Dimmed it is no button: its key means "no" to a question, or nothing at all.
     if possible {
         hud.buttons.push(Button {
@@ -713,19 +665,6 @@ fn stats_text(stats: &Stats, texts: &Texts) -> String {
         texts.with("stats-box-streak", &streak),
     ]
     .join("\n\n")
-}
-
-/// Stacks labels from the top down, `COLUMN_GAP` apart; the first one's middle is at `first`.
-fn one_below_the_other(engine: &Engine, labels: &mut [Label], first: f32) {
-    let Some(height) = labels.first().map(|label| engine.label_size(label).y) else {
-        return;
-    };
-    let mut top = first - height / 2.0;
-    for label in labels {
-        let height = engine.label_size(label).y;
-        label.position.y = top + height / 2.0;
-        top += height + COLUMN_GAP;
-    }
 }
 
 /// The dealer's total, next to the cards. Only what the player can see counts.
@@ -905,7 +844,7 @@ fn summary(rules: &Blackjack, texts: &Texts) -> String {
 
 /// The buttons of this moment at the table, in rows; the ones that aren't possible right
 /// now are dimmed. Surrender and No are red.
-fn keys(view: &View) -> Vec<Vec<KeyButton>> {
+fn keys(view: &View) -> Vec<Vec<RaisedButton>> {
     let (rules, texts) = (view.rules, view.texts);
     let key =
         |name: &str, key: char, possible: bool| button(texts.get(name), Key::Char(key), possible);
@@ -941,8 +880,8 @@ fn keys(view: &View) -> Vec<Vec<KeyButton>> {
 
 /// The keys of the table choice: every opened table with its bets, a few per row, the
 /// player's table in green; "Back" alone at the bottom.
-fn table_keys(rules: &Blackjack, texts: &Texts) -> Vec<Vec<KeyButton>> {
-    let tables: Vec<KeyButton> = (1..=rules.highest_table())
+fn table_keys(rules: &Blackjack, texts: &Texts) -> Vec<Vec<RaisedButton>> {
+    let tables: Vec<RaisedButton> = (1..=rules.highest_table())
         .map(|number| {
             let bets = table::bets(number);
             let key = Key::Char(table::key(number));
@@ -951,38 +890,54 @@ fn table_keys(rules: &Blackjack, texts: &Texts) -> Vec<Vec<KeyButton>> {
                 ("smallest", bets[0].into()),
                 ("biggest", bets[4].into()),
             ];
-            let mut button = button(texts.with("key-table", &values), key, true);
+            let button = button(texts.with("key-table", &values), key, true);
             if number == rules.table() {
-                button.color = GREEN;
+                button
+            } else {
+                button.wood()
             }
-            button
         })
         .collect();
-    let mut rows: Vec<Vec<KeyButton>> = tables.chunks(TABLES_PER_ROW).map(<[_]>::to_vec).collect();
-    rows.push(vec![button(texts.get("key-back"), Key::Char(' '), true)]);
+    let mut rows: Vec<Vec<RaisedButton>> = tables.chunks(TABLES_PER_ROW).map(<[_]>::to_vec).collect();
+    rows.push(vec![
+        button(texts.get("key-back"), Key::Char(' '), true).wood(),
+    ]);
     rows
 }
 
 /// Rows of buttons at the bottom: the last row lies at the bottom edge, the ones before it
 /// above it. Each row is centered on its own.
-fn key_rows(hud: &mut Hud, engine: &Engine, rows: Vec<Vec<KeyButton>>) {
+fn key_rows(hud: &mut Hud, engine: &Engine, view: &View, rows: Vec<Vec<RaisedButton>>) {
     let count = rows.len();
     for (index, row) in rows.into_iter().enumerate() {
-        let y = KEYS.y - ROW_STEP * (count - 1 - index) as f32;
-        let mut labels: Vec<Label> = row
+        let y = KEYS.y - RAISED_STEP * (count - 1 - index) as f32;
+        let widths: f32 = row
             .iter()
-            .map(|key| label(key.text.clone(), Vec2::new(0.0, y), Anchor::Left, key.color))
-            .collect();
-        let start = KEYS.x - row_width(engine, &labels) / 2.0;
-        side_by_side(engine, &mut labels, start);
-        for (label, key) in labels.into_iter().zip(row) {
-            hud.add_button(label, Click::Key(key.key), key.possible);
-        }
+            .map(|button| raised::width(engine, &button.text))
+            .sum();
+        let width = widths + KEY_GAP * row.len().saturating_sub(1) as f32;
+        raised_row(hud, engine, view, row, KEYS.x - width / 2.0, y);
     }
 }
 
-/// The buttons at the table, in rows at the bottom left. They look raised and go down under the
-/// mouse.
+/// Raised buttons side by side: the first one starts at `start`, and `y` is their middle.
+fn raised_row(
+    hud: &mut Hud,
+    engine: &Engine,
+    view: &View,
+    row: Vec<RaisedButton>,
+    start: f32,
+    y: f32,
+) {
+    let mut x = start;
+    for button in row {
+        let size = Vec2::new(raised::width(engine, &button.text), raised::HEIGHT);
+        hud.add_raised(view, button, (Vec2::new(x + size.x / 2.0, y), size));
+        x += size.x + KEY_GAP;
+    }
+}
+
+/// The buttons at the table, in rows at the bottom left.
 fn raised_rows(hud: &mut Hud, engine: &Engine, view: &View) {
     let edges = Edges::new(engine);
     let rows = keys(view);
@@ -990,21 +945,7 @@ fn raised_rows(hud: &mut Hud, engine: &Engine, view: &View) {
     for (index, row) in rows.into_iter().enumerate() {
         let below = RAISED_STEP * (count - 1 - index) as f32;
         let y = edges.bottom_right.y - raised::HEIGHT / 2.0 - below;
-        let mut x = edges.top_left.x;
-        for key in row {
-            let size = Vec2::new(raised::width(engine, &key.text), raised::HEIGHT);
-            let center = Vec2::new(x + size.x / 2.0, y);
-            let click = Click::Key(key.key);
-            let state = view.state(engine, key.possible, click, (center, size));
-            let layers = (&mut hud.plates, &mut hud.labels);
-            raised::draw(layers, &key.text, (center, size), key.kind, state);
-            hud.buttons.push(Button {
-                place: Place::Area(center, size),
-                click,
-                possible: key.possible,
-            });
-            x += size.x + KEY_GAP;
-        }
+        raised_row(hud, engine, view, row, edges.top_left.x, y);
     }
 }
 
@@ -1085,7 +1026,7 @@ fn stats_values(stats: &Stats, texts: &Texts) -> [String; 13] {
 mod tests {
     use super::*;
     use crate::keys::Keys;
-    use crate::settings::{Language, Settings};
+    use crate::settings::Settings;
     use blackjack::rules::Action;
 
     /// The English texts and the settings of a first start.
@@ -1110,7 +1051,9 @@ mod tests {
             settings: &settings,
             chip_selected: false,
             asks_all_in: false,
+            mouse: None,
             held: None,
+            chosen: None,
             look: Look::default(),
         };
         let prompt = |view: &View| bet_prompt(view).map(|label| label.text);
@@ -1122,44 +1065,6 @@ mod tests {
         view.chip_selected = false;
         view.asks_all_in = true;
         assert_eq!(prompt(&view), None);
-    }
-
-    #[test]
-    fn the_menu_greets_a_saved_player_and_dims_what_does_not_work() {
-        let (texts, settings) = english();
-        let rules = Blackjack::new("Flo", Stats::default());
-        let playback = Playback::for_menu(&rules);
-        for (has_save, lines) in [(true, 2), (false, 1)] {
-            let view = View {
-                screen: &Screen::MainMenu,
-                outside: true,
-                has_save,
-                rules: &rules,
-                playback: &playback,
-                texts: &texts,
-                settings: &settings,
-                chip_selected: false,
-                asks_all_in: false,
-                held: None,
-                look: Look::default(),
-            };
-            let mut hud = Hud::default();
-            main_menu(&mut hud, &view);
-            assert_eq!(hud.labels.len(), lines + MenuItem::ALL.len());
-            let greeted = hud.labels.iter().any(|label| label.text.contains("Flo"));
-            assert_eq!(greeted, has_save);
-            for (button, item) in hud.buttons.iter().zip(MenuItem::ALL) {
-                assert_eq!(button.click, Click::Item(item));
-                assert_eq!(button.possible, item.is_possible(has_save));
-                let Place::Label(label) = button.place else {
-                    panic!("the buttons of the main menu are labels");
-                };
-                let label = &hud.labels[label];
-                assert_eq!(label.color == DIMMED, !button.possible);
-                // The buttons show no keys.
-                assert!(!label.text.contains('('));
-            }
-        }
     }
 
     #[test]
@@ -1177,7 +1082,9 @@ mod tests {
             settings: &settings,
             chip_selected: true,
             asks_all_in: false,
+            mouse: None,
             held: None,
+            chosen: None,
             look: Look::default(),
         };
         let buttons = |view: &View| -> Vec<String> {
@@ -1228,12 +1135,14 @@ mod tests {
             settings: &settings,
             chip_selected: false,
             asks_all_in: false,
+            mouse: None,
             held: None,
+            chosen: None,
             look: Look::default(),
         };
         let hit = &keys(&view)[0][0];
         assert_eq!(hit.text, "Hit");
-        assert_eq!(hit.key, Key::Char('X'));
+        assert_eq!(hit.click, Click::Key(Key::Char('X')));
     }
 
     #[test]
@@ -1250,7 +1159,8 @@ mod tests {
         let rules = Blackjack::new("Flo", Stats::default());
         let rows = table_keys(&rules, &texts);
         assert_eq!(rows[0][0].text, "1 · $20–$300");
-        assert_eq!(rows[0][0].key, Key::Char('1'));
+        assert_eq!(rows[0][0].click, Click::Key(Key::Char('1')));
+        assert_eq!((rows[0][0].kind, rows[1][0].kind), (Kind::Green, Kind::Wood));
         assert_eq!(rows[1][0].text, "Back");
     }
 
