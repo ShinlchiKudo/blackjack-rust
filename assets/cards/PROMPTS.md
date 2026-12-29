@@ -9,7 +9,7 @@ Build all 53 cards again (for example after changing a part): `python3 build_car
 1. The 11 parts (see Parts below) are saved in `parts/`: 9 made with Nano Banana, the 2 textures made by a script
 2. Parts on a green or magenta background are cut out by the script (the background becomes transparent)
 3. The script builds all 53 cards from the parts: card shape 750 × 1050 (5:7 like a poker card), rounded corners, transparent background; number cards with the right number of symbols in the classic layout; the value in the top-left and bottom-right corners with the font
-4. Face cards: the same jack, queen and king picture for all four suits in a gold frame; the suit and its color come from the corner value and the small suit on a cream disc in two corners of the picture
+4. Face cards: the same jack, queen and king picture for all four suits. Only the figure stands on the card, without a background, in a gold frame, and its head looks out of the frame at the top (`LOOK_OUT` in the script says how far). The suit and its color are only in the corners of the card, not in the frame (decided Dec 29, 2026). The pictures come with a transparent background, and the script removes the small specks that cutting them out leaves behind
 5. Aces: the ace ornament with the large suit symbol in the middle
 6. Back: white border (about 3% of the card width, 22 px), the dark diamond pattern, the 3D logo in the middle
 7. Pips are not turned upside down in the lower half (the 3D light would then come from below); only the corner value at the bottom right is turned
@@ -98,6 +98,12 @@ as black silhouettes with green rim light.
 Straight-on view like the original, centered, filling about 85% of the image.
 Plain solid magenta (#FF00FF) background, no shadow on the background, no text.
 ```
+
+### New face cards and symbols (Dec 29, 2026)
+
+The four symbols were made again by ShinlchiKudo in the same shape and colors, with an engraved pattern. The prompts in 1 and 2 made the first version.
+
+The pictures of the king, the queen and the jack were made again by ShinlchiKudo with Nano Banana 3, with more realistic faces and without a background. The faces are based on real people, and all of them agreed. The prompts for them aren't written down here yet. The prompts in 6, 7 and 7b made the first version; clothes, crown and what the figures hold are still the same idea.
 
 ### 6. King → `parts/portrait_king.png` (reference)
 
@@ -190,7 +196,7 @@ Plain solid magenta (#FF00FF) background, no shadow on the background, no text.
 
 ## Later (after version 1)
 
-- Redo the faces of the face cards, above all the queen and the jack: less like a children's cartoon, a bit more real. Idea: give real faces as input (only photos of people who agreed). Everything except the faces stays as it is.
+- Done (Dec 29, 2026): the faces of the face cards are more real now. Real faces may only be used as input when the people agreed.
 
 ## Special prompts
 

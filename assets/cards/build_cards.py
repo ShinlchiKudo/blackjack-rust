@@ -40,6 +40,7 @@ PIPS = {
 PIP_X = [228, 375, 522]
 PIP_Y = (205, 845)
 PIP_SIZE = 118
+LOOK_OUT = 40             # so far the heads of the face cards look out of the frame
 
 
 def key_out(path, screen):
@@ -120,26 +121,44 @@ def draw_index(card, text, suit_img, color, font):
     card.alpha_composite(tile.rotate(180), (W - 24 - tile.width, H - 30 - tile.height))
 
 
-def portrait_frame(card, portrait, suit_img):
+def without_specks(portrait):
+    """Keep only the figure. Cutting out the background leaves small specks around it."""
+    alpha = portrait.getchannel("A")
+    solid = alpha.point(lambda v: 255 if v > 100 else 0)
+    # Fill from the middle of the picture: everything connected with it is the figure.
+    ImageDraw.floodfill(solid, (portrait.width // 2, portrait.height // 2), 128)
+    figure = solid.point(lambda v: 255 if v == 128 else 0)
+    # Three pixels more, so the soft edge of the figure stays.
+    near = figure.filter(ImageFilter.MaxFilter(7))
+    portrait = portrait.copy()
+    portrait.putalpha(ImageChops.darker(alpha, near))
+    return portrait
+
+
+def portrait_frame(card, portrait):
+    """A golden frame right on the card. The figure stands in it, and its head looks out at the top."""
     fw, fh = 500, 666
     x, y = (W - fw) // 2, (H - fh) // 2
-    pic = portrait.convert("RGBA").resize((fw, fh), Image.LANCZOS)
-    m = Image.new("L", (fw, fh), 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, fw - 1, fh - 1), 26, fill=255)
-    pic.putalpha(m)
-    with_shadow(card, pic, x, y, strength=90, offset=(4, 8), blur=10)
-    d = ImageDraw.Draw(card)
-    d.rounded_rectangle((x - 3, y - 3, x + fw + 2, y + fh + 2), 28, outline=(196, 152, 58, 255), width=7)
-    d.rounded_rectangle((x + 4, y + 4, x + fw - 5, y + fh - 5), 22, outline=(240, 205, 120, 160), width=2)
-    # small suit on a cream disc, so black suits stay visible on the dark picture
-    disc = Image.new("RGBA", (96, 96), (0, 0, 0, 0))
-    dd = ImageDraw.Draw(disc)
-    dd.ellipse((0, 0, 95, 95), fill=(196, 152, 58, 255))
-    dd.ellipse((5, 5, 90, 90), fill=(246, 237, 214, 255))
-    small = fit(suit_img, 56, 56)
-    disc.alpha_composite(small, ((96 - small.width) // 2, (96 - small.height) // 2))
-    center_paste(card, disc, x + 54, y + 54)
-    center_paste(card, disc.rotate(180), x + fw - 54, y + fh - 54)
+    frame = Image.new("RGBA", (fw + 6, fh + 6), (0, 0, 0, 0))
+    d = ImageDraw.Draw(frame)
+    d.rounded_rectangle((0, 0, fw + 5, fh + 5), 28, outline=(196, 152, 58, 255), width=7)
+    d.rounded_rectangle((7, 7, fw - 2, fh - 2), 22, outline=(240, 205, 120, 255), width=2)
+    with_shadow(card, frame, x - 3, y - 3, strength=90, offset=(3, 6), blur=6)
+    # Without the empty space above the head, every figure looks out equally far.
+    top = portrait.getchannel("A").point(lambda v: 255 if v > 100 else 0).getbbox()[1]
+    pic = portrait.crop((0, top, portrait.width, portrait.height))
+    height = fh + LOOK_OUT
+    width = round(pic.width * height / pic.height)
+    pic = pic.resize((width, height), Image.LANCZOS)
+    layer = Image.new("RGBA", card.size, (0, 0, 0, 0))
+    with_shadow(layer, pic, (W - width) // 2, y - LOOK_OUT)
+    # The frame cuts the figure off at the sides and at the bottom, but not at the top.
+    m = Image.new("L", card.size, 0)
+    d = ImageDraw.Draw(m)
+    d.rounded_rectangle((x + 6, y + 6, x + fw - 7, y + fh - 7), 20, fill=255)
+    d.rectangle((0, 0, W, y + 60), fill=255)
+    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), m))
+    card.alpha_composite(layer)
 
 
 def build_face(rank, suit, parts, font):
@@ -148,7 +167,7 @@ def build_face(rank, suit, parts, font):
     color = RED if suit in ("hearts", "diamonds") else BLACK
     draw_index(card, INDEX[rank], s, color, font)
     if rank in ("jack", "queen", "king"):
-        portrait_frame(card, parts["portraits"][rank], s)
+        portrait_frame(card, parts["portraits"][rank])
     elif rank == "ace":
         orn = fit(parts["ornament"], 560, 560)
         center_paste(card, orn, W / 2, H / 2, shadow=True)
@@ -191,7 +210,9 @@ def main():
         "face": Image.open(p / "face_texture.png"),
         "back": Image.open(p / "back_texture.png"),
         "suits": {s: key_out(p / f"suit_{s}.png", "green") for s in SUITS},
-        "portraits": {r: Image.open(p / f"portrait_{r}.png") for r in ("jack", "queen", "king")},
+        "portraits": {
+            r: without_specks(Image.open(p / f"portrait_{r}.png")) for r in ("jack", "queen", "king")
+        },
         "ornament": key_out(p / "ace_ornament.png", "magenta"),
         "logo": key_out(p / "logo_3d.png", "magenta"),
     }

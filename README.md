@@ -172,6 +172,11 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ## Changelog
 
+### Unreleased
+
+- The king, the queen and the jack have new pictures. The figures look out of the gold frame at the top, and the suit is only in the corners of the card.
+- Spades, hearts, diamonds and clubs have an engraved pattern on all cards.
+
 ### v0.6.0-alpha
 
 - The game starts with an intro, a short video with sound. Any key or click skips it.
