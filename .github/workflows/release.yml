@@ -46,6 +46,11 @@ jobs:
       - name: Keep the line endings as they are (Git changes them on Windows)
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
+      - name: Install what the sound needs for building on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libasound2-dev pkg-config
       - name: Build the game
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}

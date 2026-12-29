@@ -11,9 +11,11 @@ mod cards;
 mod chips;
 mod furniture;
 mod hud;
+mod intro;
 mod keys;
 mod layout;
 mod light;
+mod loading;
 mod menu;
 mod playback;
 mod preview;
@@ -30,13 +32,14 @@ use blackjack::save::SaveData;
 use blackjack::stats::Stats;
 use blackjack::{save, table};
 use loadoutlab_engine::glam::Vec2;
-use loadoutlab_engine::{Engine, Game, Key, Object, WindowMode};
+use loadoutlab_engine::{Engine, Game, Key, LoadingScreen, Object, WindowMode};
 
 use camera::Camera;
 use cards::Cards;
 use chips::special::Ready;
 use chips::{Chips, Target};
 use hud::{Click, Hud, Look, Place};
+use intro::Intro;
 use keys::{Command, YES, upper_case};
 use menu::{MenuItem, TableItem};
 use playback::Playback;
@@ -83,6 +86,8 @@ fn note_crashes() {
 /// What the player looks at, and so what the keys do. At the table the rules' phase decides
 /// the rest.
 enum Screen {
+    /// What comes before the main menu. Every key and every click leads on.
+    Intro(Intro),
     /// The main menu: the table seen from the outside, and the buttons beside it.
     MainMenu,
     /// The player types their name; `name` is what is typed so far.
@@ -183,13 +188,18 @@ impl Game for BlackjackGame {
         Settings::load().window()
     }
 
-    /// Loads the font, the texts and the images, looks for a save and opens the main menu.
+    fn loading_screen() -> Option<LoadingScreen> {
+        Some(loading::screen())
+    }
+
+    /// Loads the font, the texts and the images, looks for a save and starts the intro.
     fn start(engine: &mut Engine) -> Self {
         engine
             .load_font(assets::path(FONT))
             .unwrap_or_else(|error| panic!("could not load {FONT}: {error}"));
         engine.set_light(light::CASINO_LAMP);
         let settings = Settings::load();
+        engine.set_volume(settings.loudness());
         engine.set_vsync(settings.vsync);
         engine.set_frame_rate(settings.frame_rate);
         engine.set_dlss_quality(settings.dlss_quality);
@@ -207,7 +217,7 @@ impl Game for BlackjackGame {
         let playback = Playback::for_menu(&rules);
         BlackjackGame {
             rules,
-            screen: Screen::MainMenu,
+            screen: Screen::Intro(Intro::start(engine)),
             camera: Camera::outside(),
             has_save,
             menu_choice: MenuItem::first(has_save),
@@ -257,7 +267,11 @@ impl Game for BlackjackGame {
         // menu. They only end the glide of the picture, as every key does.
         let arrows_choose = matches!(
             self.screen,
-            Screen::MainMenu | Screen::TableMenu | Screen::Settings | Screen::Keys
+            Screen::Intro(_)
+                | Screen::MainMenu
+                | Screen::TableMenu
+                | Screen::Settings
+                | Screen::Keys
         );
         if arrow && !self.camera.is_moving() && !arrows_choose && !self.waits_after_round() {
             return;
@@ -268,6 +282,7 @@ impl Game for BlackjackGame {
             return;
         }
         match self.screen {
+            Screen::Intro(ref mut intro) => intro.skip(engine),
             Screen::MainMenu => self.main_menu(key, engine),
             Screen::NameEntry { .. } => self.type_name(key),
             Screen::Table => self.at_table(key),
@@ -283,6 +298,10 @@ impl Game for BlackjackGame {
     /// Screen buttons take priority over objects on the table.
     /// Only while something is playing, any click shows the end of it at once, like any key.
     fn clicked(&mut self, position: Vec2, engine: &mut Engine) {
+        if let Screen::Intro(intro) = &mut self.screen {
+            intro.skip(engine);
+            return;
+        }
         if self.is_playing() {
             self.skip();
             return;
@@ -316,10 +335,11 @@ impl Game for BlackjackGame {
             Some(Click::TableItem(item)) => self.choose_at_table(item, engine),
             Some(Click::Row(row)) => self.press_row(row, engine),
             Some(Click::Step(row, right)) => self.settings.step(row, right),
-            Some(Click::Slider) => {
-                self.settings.row = Row::Speed;
-                self.settings.drags_speed = true;
-                self.settings.draft.speed = hud::speed_at(position, self.is_outside());
+            Some(Click::Slider(row)) => {
+                self.settings.row = row;
+                self.settings.drags = Some(row);
+                self.settings
+                    .slide(row, hud::slider_at(position, self.is_outside()));
             }
             Some(Click::KeyRow(row)) => self.settings.press_key_row(row),
             None => {}
@@ -329,10 +349,18 @@ impl Game for BlackjackGame {
     /// Moves the picture, plays the next events, goes on where the game needs no key, and
     /// shows the screen.
     fn update(&mut self, seconds: f32, engine: &mut Engine) {
+        // The table waits until the intro is over.
+        if let Screen::Intro(intro) = &mut self.screen {
+            if intro.update(seconds, engine) {
+                return;
+            }
+            self.screen = Screen::MainMenu;
+        }
+        intro::fade_in(seconds, engine);
         self.camera.update(seconds);
         let (eye, target) = self.camera.view();
         engine.set_camera(eye, target);
-        self.drag_speed(engine);
+        self.drag_slider(engine);
         self.let_go(engine);
         let speed = self.settings.current.pace();
         self.playback.speed = speed;
@@ -358,7 +386,7 @@ impl BlackjackGame {
     /// True for the main menu and the screens it leads to: the table is only decoration there.
     fn is_outside(&self) -> bool {
         match self.screen {
-            Screen::MainMenu | Screen::NameEntry { .. } => true,
+            Screen::Intro(_) | Screen::MainMenu | Screen::NameEntry { .. } => true,
             Screen::Statistics { from } => from == Origin::MainMenu,
             Screen::Settings | Screen::Keys => self.settings.from_menu,
             Screen::Table
@@ -726,6 +754,7 @@ impl BlackjackGame {
         match row {
             Row::Language
             | Row::Speed
+            | Row::Volume
             | Row::Window
             | Row::Resolution
             | Row::Smoothing
@@ -753,6 +782,7 @@ impl BlackjackGame {
         if now.window() != before.window() {
             engine.set_window(now.window());
         }
+        engine.set_volume(now.loudness());
         engine.set_vsync(now.vsync);
         engine.set_frame_rate(now.frame_rate);
         engine.set_dlss_quality(now.dlss_quality);
@@ -763,15 +793,16 @@ impl BlackjackGame {
         }
     }
 
-    /// While the player holds the slider of the speed, it follows the mouse.
-    fn drag_speed(&mut self, engine: &Engine) {
+    /// While the player holds a slider, it follows the mouse.
+    fn drag_slider(&mut self, engine: &Engine) {
         if !engine.mouse_held() || !matches!(self.screen, Screen::Settings) {
-            self.settings.drags_speed = false;
+            self.settings.drags = None;
         }
-        if self.settings.drags_speed
+        if let Some(row) = self.settings.drags
             && let Some(mouse) = engine.mouse()
         {
-            self.settings.draft.speed = hud::speed_at(mouse, self.is_outside());
+            self.settings
+                .slide(row, hud::slider_at(mouse, self.is_outside()));
         }
     }
 
@@ -1014,8 +1045,7 @@ impl BlackjackGame {
         match click {
             Click::Item(item) => self.menu_choice = item,
             Click::TableItem(item) => self.table_menu_choice = item,
-            Click::Row(row) | Click::Step(row, _) => self.settings.row = row,
-            Click::Slider => self.settings.row = Row::Speed,
+            Click::Row(row) | Click::Step(row, _) | Click::Slider(row) => self.settings.row = row,
             // The row that waits for a letter keeps waiting.
             Click::KeyRow(row) if !self.settings.waits_for_letter => self.settings.key_row = row,
             Click::KeyRow(_) | Click::Key(_) => {}

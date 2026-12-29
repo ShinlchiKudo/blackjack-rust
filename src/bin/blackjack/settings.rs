@@ -14,11 +14,65 @@ use crate::keys::{Command, Keys};
 /// The file, in the folder of the save.
 const FILE: &str = "settings.toml";
 
-/// The slowest and the fastest speed, in percent.
-pub const SPEEDS: (u32, u32) = (50, 300);
+/// The values a slider can have, in percent.
+#[derive(Debug, Clone, Copy)]
+pub struct Scale {
+    /// Its left and its right end.
+    pub lowest: u32,
+    pub highest: u32,
+    /// How far one press of an arrow key moves it.
+    step: u32,
+}
 
-/// How far one press of an arrow key moves the speed, in percent.
-const SPEED_STEP: u32 = 10;
+/// The speeds of the game.
+pub const SPEEDS: Scale = Scale {
+    lowest: 50,
+    highest: 300,
+    step: 10,
+};
+
+/// How loud the game can be.
+pub const VOLUMES: Scale = Scale {
+    lowest: 0,
+    highest: 100,
+    step: 5,
+};
+
+impl Scale {
+    /// The next value up or down, or None at the end.
+    pub fn next(self, value: u32, up: bool) -> Option<u32> {
+        // A value between two steps, typed into the file, goes to the next step.
+        let next = if up {
+            value / self.step * self.step + self.step
+        } else {
+            value.checked_sub(1)? / self.step * self.step
+        };
+        self.contains(next).then_some(next)
+    }
+
+    /// The value for a place on the slider: 0 is its left end, 1 the right one.
+    pub fn at(self, part: f32) -> u32 {
+        let (lowest, highest) = (self.lowest as f32, self.highest as f32);
+        let value = lowest + (highest - lowest) * part.clamp(0.0, 1.0);
+        (value / self.step as f32).round() as u32 * self.step
+    }
+
+    /// The place on the slider for this value.
+    pub fn part(self, value: u32) -> f32 {
+        (value - self.lowest) as f32 / (self.highest - self.lowest) as f32
+    }
+
+    /// True for a value between the two ends.
+    fn contains(self, value: u32) -> bool {
+        (self.lowest..=self.highest).contains(&value)
+    }
+
+    /// The value from the file, if it makes sense.
+    fn read(self, value: Option<i64>) -> Option<u32> {
+        let value = u32::try_from(value?).ok()?;
+        self.contains(value).then_some(value)
+    }
+}
 
 /// The usual resolutions in the shape of a wide screen (16:9), from small to big (4K).
 const RESOLUTIONS: [(u32, u32); 7] = [
@@ -107,6 +161,8 @@ pub struct Settings {
     pub language: Language,
     /// How fast cards and chips move and how short the pauses are, in percent of normal.
     pub speed: u32,
+    /// How loud everything is, in percent.
+    pub volume: u32,
     pub fullscreen: bool,
     /// The size of the window; it doesn't count in fullscreen.
     size: (u32, u32),
@@ -162,22 +218,9 @@ impl Settings {
         self.speed as f32 / 100.0
     }
 
-    /// The next speed up or down, or None at the end.
-    pub fn next_speed(&self, up: bool) -> Option<u32> {
-        // A speed between two steps, typed into the file, goes to the next step.
-        let next = if up {
-            self.speed / SPEED_STEP * SPEED_STEP + SPEED_STEP
-        } else {
-            (self.speed - 1) / SPEED_STEP * SPEED_STEP
-        };
-        (SPEEDS.0..=SPEEDS.1).contains(&next).then_some(next)
-    }
-
-    /// The speed for a place on the slider: 0 is its left end, 1 the right one.
-    pub fn speed_at(part: f32) -> u32 {
-        let (slowest, fastest) = (SPEEDS.0 as f32, SPEEDS.1 as f32);
-        let speed = slowest + (fastest - slowest) * part.clamp(0.0, 1.0);
-        (speed / SPEED_STEP as f32).round() as u32 * SPEED_STEP
+    /// The volume as the engine wants it: from 0 to 1.
+    pub fn loudness(&self) -> f32 {
+        self.volume as f32 / 100.0
     }
 
     /// The next higher or lower limit for the frames per second, or None at the end. No limit
@@ -272,6 +315,7 @@ impl Settings {
     fn from_file(file: &SettingsFile, system: Option<&str>) -> Settings {
         let language = file.text("general", "language");
         let speed = file.number("general", "speed");
+        let volume = file.number("sound", "volume");
         let frame_rate = file.number("window", "frame_rate");
         let smoothing = file.text("window", "smoothing");
         let dlss_quality = file.text("window", "dlss_quality");
@@ -297,10 +341,9 @@ impl Settings {
                 .and_then(Language::from_code)
                 .or_else(|| Language::from_code(system?))
                 .unwrap_or(Language::English),
-            speed: speed
-                .and_then(|speed| u32::try_from(speed).ok())
-                .filter(|speed| (SPEEDS.0..=SPEEDS.1).contains(speed))
-                .unwrap_or(100),
+            speed: SPEEDS.read(speed).unwrap_or(100),
+            // The intro is loud, so nobody should get all of it at the first start.
+            volume: VOLUMES.read(volume).unwrap_or(50),
             fullscreen: file.flag("window", "fullscreen").unwrap_or(false),
             size: resolution("size").unwrap_or(RESOLUTIONS[0]),
             resolution: resolution("resolution"),
@@ -324,6 +367,7 @@ impl Settings {
     fn write(&self, file: &mut SettingsFile) {
         file.set("general", "language", self.language.code().into());
         file.set("general", "speed", self.speed.into());
+        file.set("sound", "volume", self.volume.into());
         file.set("window", "fullscreen", self.fullscreen.into());
         file.set("window", "size", size_text(self.size).into());
         let resolution = self.resolution.map(size_text);
@@ -407,6 +451,7 @@ mod tests {
         let mut settings = Settings {
             language: Language::German,
             speed: 170,
+            volume: 35,
             fullscreen: true,
             size: (1920, 1080),
             resolution: Some((3200, 1800)),
@@ -460,6 +505,7 @@ mod tests {
         let mut file = SettingsFile::default();
         file.set("general", "language", "klingon".into());
         file.set("general", "speed", 9000.into());
+        file.set("sound", "volume", 101.into());
         file.set("window", "size", "1x1".into());
         file.set("window", "resolution", "huge".into());
         file.set("window", "smoothing", "msaa3".into());
@@ -482,20 +528,35 @@ mod tests {
     #[test]
     fn the_speed_goes_in_steps_from_end_to_end() {
         let mut settings = Settings::first(None);
-        settings.speed = SPEEDS.0;
-        assert_eq!(settings.next_speed(false), None);
+        settings.speed = SPEEDS.lowest;
+        assert_eq!(SPEEDS.next(settings.speed, false), None);
         let mut steps = 0;
-        while let Some(speed) = settings.next_speed(true) {
+        while let Some(speed) = SPEEDS.next(settings.speed, true) {
             settings.speed = speed;
             steps += 1;
         }
-        assert_eq!((settings.speed, steps), (SPEEDS.1, 25));
-        settings.speed = 105;
-        assert_eq!(settings.next_speed(true), Some(110));
-        assert_eq!(settings.next_speed(false), Some(100));
+        assert_eq!((settings.speed, steps), (SPEEDS.highest, 25));
+        assert_eq!(SPEEDS.next(105, true), Some(110));
+        assert_eq!(SPEEDS.next(105, false), Some(100));
         for (part, speed) in [(-1.0, 50), (0.0, 50), (0.2, 100), (0.21, 100), (2.0, 300)] {
-            assert_eq!(Settings::speed_at(part), speed);
+            assert_eq!(SPEEDS.at(part), speed);
         }
+    }
+
+    #[test]
+    fn the_volume_goes_down_to_silence() {
+        let mut settings = Settings::first(None);
+        assert_eq!((settings.volume, settings.loudness()), (50, 0.5));
+        while let Some(quieter) = VOLUMES.next(settings.volume, false) {
+            settings.volume = quieter;
+        }
+        assert_eq!((settings.volume, settings.loudness()), (0, 0.0));
+        assert_eq!(VOLUMES.next(0, true), Some(5));
+        assert_eq!(VOLUMES.next(100, true), None);
+        // Silence is a choice like any other, so it comes back from the file.
+        let mut file = SettingsFile::default();
+        settings.write(&mut file);
+        assert_eq!(Settings::from_file(&file, None).volume, 0);
     }
 
     #[test]

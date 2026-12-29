@@ -4,13 +4,14 @@
 use loadoutlab_engine::{Screen, Smoothing};
 
 use crate::keys::Command;
-use crate::settings::Settings;
+use crate::settings::{SPEEDS, Settings, VOLUMES};
 
 /// A row of the list.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Row {
     Language,
     Speed,
+    Volume,
     Window,
     Resolution,
     Smoothing,
@@ -25,9 +26,10 @@ pub enum Row {
 
 impl Row {
     /// All of them, from the top down.
-    pub const ALL: [Row; 10] = [
+    pub const ALL: [Row; 11] = [
         Row::Language,
         Row::Speed,
+        Row::Volume,
         Row::Window,
         Row::Resolution,
         Row::Smoothing,
@@ -43,6 +45,7 @@ impl Row {
         match self {
             Row::Language => "settings-language",
             Row::Speed => "settings-speed",
+            Row::Volume => "settings-volume",
             Row::Window => "settings-window",
             Row::Resolution => "settings-resolution",
             Row::Smoothing => "settings-smoothing",
@@ -94,8 +97,8 @@ pub struct SettingsMenu {
     pub waits_for_letter: bool,
     /// True after a key that can't be used.
     pub refused: bool,
-    /// True while the player drags the slider.
-    pub drags_speed: bool,
+    /// The row whose slider the player drags.
+    pub drags: Option<Row>,
 }
 
 impl SettingsMenu {
@@ -111,7 +114,7 @@ impl SettingsMenu {
             key_row: KeyRow::Command(Command::Hit),
             waits_for_letter: false,
             refused: false,
-            drags_speed: false,
+            drags: None,
         }
     }
 
@@ -160,7 +163,8 @@ impl SettingsMenu {
             Row::Language => settings.language = settings.language.other(),
             Row::Window => settings.fullscreen = !settings.fullscreen,
             Row::Vsync => settings.vsync = !settings.vsync,
-            Row::Speed => settings.speed = settings.next_speed(right)?,
+            Row::Speed => settings.speed = SPEEDS.next(settings.speed, right)?,
+            Row::Volume => settings.volume = VOLUMES.next(settings.volume, right)?,
             Row::Resolution => settings = settings.with_next_resolution(right, self.screen)?,
             Row::Smoothing => {
                 settings.smoothing = settings.next_smoothing(right, &self.smoothings)?;
@@ -182,6 +186,25 @@ impl SettingsMenu {
         self.row = row;
         if let Some(settings) = self.after_step(row, right) {
             self.draft = settings;
+        }
+    }
+
+    /// Where the handle of this row's slider is, from 0 at the left end to 1 at the right one. `None`
+    /// for a row without a slider.
+    pub fn slider(&self, row: Row) -> Option<f32> {
+        match row {
+            Row::Speed => Some(SPEEDS.part(self.draft.speed)),
+            Row::Volume => Some(VOLUMES.part(self.draft.volume)),
+            _ => None,
+        }
+    }
+
+    /// Moves the handle of this row's slider to such a place.
+    pub fn slide(&mut self, row: Row, part: f32) {
+        match row {
+            Row::Speed => self.draft.speed = SPEEDS.at(part),
+            Row::Volume => self.draft.volume = VOLUMES.at(part),
+            _ => {}
         }
     }
 
@@ -323,6 +346,21 @@ mod tests {
         menu.step(Row::Smoothing, false);
         assert_eq!(menu.draft.smoothing, Smoothing::Off);
         assert!(menu.can_step(Row::Smoothing, true) && !menu.can_step(Row::Smoothing, false));
+    }
+
+    #[test]
+    fn every_slider_moves_its_own_value() {
+        let mut menu = menu();
+        menu.slide(Row::Volume, 1.0);
+        assert_eq!((menu.draft.speed, menu.draft.volume), (100, 100));
+        menu.slide(Row::Speed, 0.0);
+        assert_eq!((menu.draft.speed, menu.draft.volume), (50, 100));
+        assert_eq!(menu.slider(Row::Speed), Some(0.0));
+        assert_eq!(menu.slider(Row::Volume), Some(1.0));
+        assert_eq!(menu.slider(Row::Window), None);
+        assert!(!menu.can_step(Row::Volume, true));
+        menu.step(Row::Volume, false);
+        assert_eq!(menu.draft.volume, 95);
     }
 
     #[test]

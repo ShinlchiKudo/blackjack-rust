@@ -56,6 +56,7 @@ table-menu-quit = Quit
 settings-title = Settings
 settings-language = Language
 settings-speed = Speed
+settings-volume = Volume
 settings-percent = { $percent }%
 settings-window = Window
 settings-in-window = Window

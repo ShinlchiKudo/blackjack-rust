@@ -52,6 +52,7 @@ table-menu-quit = Verlassen
 settings-title = Einstellungen
 settings-language = Sprache
 settings-speed = Tempo
+settings-volume = Lautstärke
 settings-percent = { $percent } %
 settings-window = Anzeige
 settings-in-window = Fenster

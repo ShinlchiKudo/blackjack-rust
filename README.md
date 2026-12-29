@@ -12,7 +12,7 @@ A Blackjack game in Rust for one player against the dealer, with real casino rul
 - All-in before any round with all your chips; below the smallest bet ("last chance") it is the only bet left
 - The game saves itself after every action and continues where you stopped
 - Statistics for the current game and for all games: win rate, biggest win, longest win streak, Blackjacks and more
-- Settings in the graphic version: English or German, speed, window or fullscreen, resolution, edge smoothing, VSync, a frame rate limit and your own keys
+- Settings in the graphic version: English or German, speed, volume, window or fullscreen, resolution, edge smoothing, VSync, a frame rate limit and your own keys
 - Chips only, no real money
 
 ## Download
@@ -25,7 +25,7 @@ These are early alpha versions. Windows may warn about an unknown publisher, bec
 
 ## Playing from the source code
 
-You need [Rust](https://www.rust-lang.org/tools/install) (stable, edition 2024).
+You need [Rust](https://www.rust-lang.org/tools/install) (stable, edition 2024). On Linux the sound of the graphic version also needs the files of ALSA for building: `sudo apt install libasound2-dev pkg-config` on Ubuntu and Debian, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch.
 
 ```sh
 git clone https://github.com/ShinlchiKudo/blackjack-rust.git
@@ -39,11 +39,11 @@ Click a chip to select it. It rises and spins once. Click it again, click its or
 
 To compare the chip lettering and card details without opening a save, run `cargo run -- --preview-chips`. The preview starts at table 10. Either horizontal arrow switches between tables 1 and 10. Esc closes the window.
 
-The graphic version starts with the main menu: Continue (with a save), New game, Options (the settings), Statistics and Quit. Click a button, or choose one with Up and Down and press Enter. The picture then glides to your seat; a click or key ends that at once.
+While the graphic version loads, a small window shows how far it is. Then a short intro with sound starts; any key or click skips it. After it comes the main menu: Continue (with a save), New game, Options (the settings), Statistics and Quit. Click a button, or choose one with Up and Down and press Enter. The picture then glides to your seat; a click or key ends that at once.
 
 At the table, Esc opens a menu with Resume, Settings, Stats and Quit. It works like the main menu, and Esc closes it again.
 
-The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed is a slider you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp. Edge smoothing removes the small steps along the edges of cards and chips: off, MSAA 2×, 4× or 8×, as far as your graphics card can do it, or TAA. More MSAA looks better but needs more power. TAA mixes several frames: everything that lies still gets completely smooth, also fine patterns, and moving edges are a bit rougher. VSync fits the frames to your screen, and FPS limits how many are drawn per second: 30, 60, 120, 240 or unlimited.
+The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed and the volume are sliders you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. The volume starts at 50 %. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp. Edge smoothing removes the small steps along the edges of cards and chips: off, MSAA 2×, 4× or 8×, as far as your graphics card can do it, or TAA. More MSAA looks better but needs more power. TAA mixes several frames: everything that lies still gets completely smooth, also fine patterns, and moving edges are a bit rougher. VSync fits the frames to your screen, and FPS limits how many are drawn per second: 30, 60, 120, 240 or unlimited.
 
 If you have an NVIDIA RTX card and build the game yourself on Windows, you can add DLAA and DLSS with `cargo run --release --features dlss`. The [engine's README](https://github.com/ShinlchiKudo/loadoutlab-engine#dlaa-and-dlss-on-nvidia-cards) says what that needs. With DLSS the settings show one more row for its quality. The versions to download don't have them.
 
@@ -105,6 +105,8 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | File | What it does |
 | --- | --- |
 | `main.rs` | The screens (main menu, name entry, table, menu at the table, table choice, statistics, settings with the keys, quit question); turns keys and clicks into actions, saves, and puts the cards on the table |
+| `loading.rs` | The loading screen: its picture and its bar |
+| `intro.rs` | What comes before the main menu: the intro, and how to skip it |
 | `menu.rs` | The buttons of the main menu and of the menu at the table, and how Up and Down go through them |
 | `settings.rs` | The settings: their defaults and limits, reading and writing `settings.toml` |
 | `settings_menu.rs` | The chosen row and the changes in the settings until "Apply" |
@@ -115,7 +117,7 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `table_cards.rs` | Every card on the table: where it lies and how it moves there (dealt, turned over, split, collected) |
 | `hud.rs` | Which texts and buttons are on each screen, and where |
 | `hud/raised.rs` | The green and red buttons at the table that look 3D |
-| `hud/settings_view.rs` | How the settings look: rows, arrows and the slider |
+| `hud/settings_view.rs` | How the settings look: rows, arrows and the sliders |
 | `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie, how big the cloth is, and where the player sees it from |
 | `furniture.rs` | The table itself: cloth, leather rim, wooden frame and golden print |
 | `light.rs` | The casino lamp with its shadows, and how gold, wood and chips shine |
@@ -139,7 +141,7 @@ cargo test
 
 ## Art
 
-The card images in `assets/cards/` are made with AI: the parts (suit symbols, faces, ornaments, logo) come from Nano Banana 3, and a script (`build_cards.py`) puts them together into all 53 cards. The chip artwork in `assets/chips/` was created with Nano Banana 3 and prepared with Imagegen. The intro in `assets/intro/`, which the game doesn't play yet, was made with ChatGPT, also its sound. The font is [Fredoka](https://github.com/google/fonts/tree/main/ofl/fredoka) (SIL Open Font License). Every asset with its source and license is listed in [`assets/CREDITS.md`](assets/CREDITS.md).
+The card images in `assets/cards/` are made with AI: the parts (suit symbols, faces, ornaments, logo) come from Nano Banana 3, and a script (`build_cards.py`) puts them together into all 53 cards. The chip artwork in `assets/chips/` was created with Nano Banana 3 and prepared with Imagegen. The intro in `assets/intro/` was made with ChatGPT, also its sound, and so was the picture of the loading screen. The font is [Fredoka](https://github.com/google/fonts/tree/main/ofl/fredoka) (SIL Open Font License). Every asset with its source and license is listed in [`assets/CREDITS.md`](assets/CREDITS.md).
 
 ## What's next
 
@@ -167,6 +169,9 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ### Unreleased
 
+- A small window with a bar shows how far loading is. The empty white window at the start is gone.
+- The game starts with an intro, a short video with sound. Any key or click skips it.
+- New setting: the volume. It starts at 50 %.
 - Edge smoothing has a new kind: TAA. It mixes several frames, so the table, cards and chips get completely smooth while they lie still. Moving cards and chips stay sharp and leave no trail. The game still starts with MSAA 4×.
 - For NVIDIA RTX cards there are DLAA and DLSS with three qualities, but only if you build the game yourself with the feature `dlss`.
 - The rows of the settings are a little closer together.

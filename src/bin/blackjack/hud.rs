@@ -27,7 +27,7 @@ use crate::settings_menu::{KeyRow, Row, SettingsMenu};
 use crate::texts::Texts;
 use crate::{Screen, assets};
 
-pub use settings_view::speed_at;
+pub use settings_view::slider_at;
 
 use raised::{Kind, State};
 
@@ -225,8 +225,8 @@ pub enum Click {
     Row(Row),
     /// It changes the value of this row, one step to the right (`true`) or left.
     Step(Row, bool),
-    /// It moves the slider for the speed to the mouse, and drags it from there.
-    Slider,
+    /// It moves the slider of this row to the mouse, and drags it from there.
+    Slider(Row),
     /// It presses this row on the page with the keys.
     KeyRow(KeyRow),
 }
@@ -405,6 +405,8 @@ pub fn hud(engine: &Engine, view: &View) -> Hud {
     let any_key = Key::Char(' ');
     let mut hud = Hud::default();
     match view.screen {
+        // It has no texts, and the engine shows the video.
+        Screen::Intro(_) => {}
         Screen::MainMenu => main_menu(&mut hud, view),
         Screen::NameEntry { name } => name_entry(&mut hud, engine, view, name),
         Screen::Table => table(&mut hud, engine, view),
