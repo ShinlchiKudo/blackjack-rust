@@ -4,7 +4,7 @@
 //! right. Opened from the main menu they stand at its left edge, at the table in the middle.
 
 use loadoutlab_engine::glam::Vec2;
-use loadoutlab_engine::{Anchor, Engine, Key, Label, Plate, Smoothing};
+use loadoutlab_engine::{Anchor, DlssQuality, Engine, Key, Label, Plate, Smoothing};
 
 use super::{Click, DIMMED, GREEN, Hud, KEYS, MENU_TITLE, NO_PLATE, PLATE};
 use super::{TITLE_SIZE, View, WHITE};
@@ -12,16 +12,12 @@ use super::{centered, label, row_text, side_by_side};
 use crate::settings::{SPEEDS, Settings};
 use crate::settings_menu::{KeyRow, Row};
 
-/// The size of a row of the list.
-const ROW: Vec2 = Vec2::new(960.0, 66.0);
-/// The height of a row on the page with the keys: there are more of them.
-const KEY_ROW: Vec2 = Vec2::new(960.0, 62.0);
+/// The size of a row, in the list and on the page with the keys. Nine of them have to fit.
+const ROW: Vec2 = Vec2::new(960.0, 62.0);
 /// How far a row lies below the one above it.
-const STEP: f32 = 77.0;
-const KEY_STEP: f32 = 72.0;
+const STEP: f32 = 72.0;
 /// The middle of the title, of the first row and of the buttons below the rows.
-const LIST: [f32; 3] = [140.0, 262.0, 904.0];
-const KEY_PAGE: [f32; 3] = [100.0, 205.0, 880.0];
+const PAGE: [f32; 3] = [100.0, 205.0, 880.0];
 
 // From the left edge of a row to:
 
@@ -64,13 +60,15 @@ pub fn speed_at(mouse: Vec2, outside: bool) -> u32 {
 pub fn list(hud: &mut Hud, engine: &Engine, view: &View) {
     let (menu, texts) = (view.settings, view.texts);
     let left = left_edge(view.outside);
-    let [title, first, buttons] = LIST;
+    let [title, first, buttons] = PAGE;
     hud.add(heading(texts.get("settings-title"), left, title));
-    let rows = Row::ALL.into_iter().filter(|&row| row != Row::Apply);
+    let rows = Row::ALL
+        .into_iter()
+        .filter(|&row| row != Row::Apply && menu.is_shown(row));
     for (index, row) in rows.enumerate() {
         let y = first + STEP * index as f32;
         let possible = menu.is_possible(row);
-        hud.add_plate_button(row_plate(left, y, ROW), Click::Row(row), possible);
+        hud.add_plate_button(row_plate(left, y), Click::Row(row), possible);
         let color = if possible { WHITE } else { DIMMED };
         hud.add(row_text(texts.get(row.text()), left + NAME, y, color));
         let settings = &menu.draft;
@@ -92,7 +90,14 @@ pub fn list(hud: &mut Hud, engine: &Engine, view: &View) {
                 Smoothing::Msaa4 => "MSAA 4×".to_string(),
                 Smoothing::Msaa8 => "MSAA 8×".to_string(),
                 Smoothing::Taa => "TAA".to_string(),
+                Smoothing::Dlaa => "DLAA".to_string(),
+                Smoothing::Dlss => "DLSS".to_string(),
             },
+            Row::DlssQuality => texts.get(match settings.dlss_quality {
+                DlssQuality::Performance => "settings-performance",
+                DlssQuality::Balanced => "settings-balanced",
+                DlssQuality::Quality => "settings-quality",
+            }),
             Row::Vsync if settings.vsync => texts.get("settings-on"),
             Row::Vsync => texts.get("settings-off"),
             Row::FrameRate => match settings.frame_rate {
@@ -126,14 +131,14 @@ pub fn list(hud: &mut Hud, engine: &Engine, view: &View) {
 pub fn keys(hud: &mut Hud, engine: &Engine, view: &View) {
     let (menu, texts) = (view.settings, view.texts);
     let left = left_edge(view.outside);
-    let [title, first, buttons] = KEY_PAGE;
+    let [title, first, buttons] = PAGE;
     hud.add(heading(texts.get("settings-keys"), left, title));
     for (index, row) in KeyRow::all().enumerate() {
         let KeyRow::Command(command) = row else {
             continue;
         };
-        let y = first + KEY_STEP * index as f32;
-        hud.add_plate_button(row_plate(left, y, KEY_ROW), Click::KeyRow(row), true);
+        let y = first + STEP * index as f32;
+        hud.add_plate_button(row_plate(left, y), Click::KeyRow(row), true);
         let name = texts.get(&format!("name-{}", command.name()));
         hud.add(row_text(name, left + NAME, y, WHITE));
         let waits = menu.waits_for_letter && menu.key_row == row;
@@ -144,7 +149,7 @@ pub fn keys(hud: &mut Hud, engine: &Engine, view: &View) {
         };
         hud.add(Label {
             anchor: Anchor::Right,
-            ..row_text(value, left + KEY_ROW.x - NAME, y, color)
+            ..row_text(value, left + ROW.x - NAME, y, color)
         });
     }
     let defaults = (
@@ -165,10 +170,10 @@ fn heading(text: String, left: f32, y: f32) -> Label {
 }
 
 /// The plate of one row; `y` is its middle.
-fn row_plate(left: f32, y: f32, size: Vec2) -> Plate {
+fn row_plate(left: f32, y: f32) -> Plate {
     Plate {
-        center: Vec2::new(left + size.x / 2.0, y),
-        size,
+        center: Vec2::new(left + ROW.x / 2.0, y),
+        size: ROW,
         color: PLATE,
         shades: None,
     }

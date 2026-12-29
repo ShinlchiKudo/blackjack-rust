@@ -11,6 +11,10 @@ publish = false
 # (src/bin/blackjack-console). A plain `cargo run` starts the graphic game.
 default-run = "blackjack"
 
+[features]
+# DLAA and DLSS on NVIDIA's RTX cards (see the engine's README for what that needs).
+dlss = ["loadoutlab-engine/dlss"]
+
 [dependencies]
 crossterm = "0.29.0"
 dirs = "7.0.0"

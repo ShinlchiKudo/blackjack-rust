@@ -45,6 +45,8 @@ At the table, Esc opens a menu with Resume, Settings, Stats and Quit. It works l
 
 The settings open with Options in the main menu or in the menu at the table. Up and Down choose a row, Left and Right change its value, and the speed is a slider you can also drag. Changes count once you press "Apply"; Esc drops them. At the first start the game speaks the language of your computer: German, or else English. A window has to be smaller than your screen. In fullscreen you can choose any usual resolution up to the one of your screen (at most 4K): fewer pixels make less work for the graphics card, and the texts stay sharp. Edge smoothing removes the small steps along the edges of cards and chips: off, MSAA 2×, 4× or 8×, as far as your graphics card can do it, or TAA. More MSAA looks better but needs more power. TAA mixes several frames: everything that lies still gets completely smooth, also fine patterns, and moving edges are a bit rougher. VSync fits the frames to your screen, and FPS limits how many are drawn per second: 30, 60, 120, 240 or unlimited.
 
+If you have an NVIDIA RTX card and build the game yourself on Windows, you can add DLAA and DLSS with `cargo run --release --features dlss`. The [engine's README](https://github.com/ShinlchiKudo/loadoutlab-engine#dlaa-and-dlss-on-nvidia-cards) says what that needs. With DLSS the settings show one more row for its quality. The versions to download don't have them.
+
 On the page "Keys" you can give Hit, Stand, Double, Surrender, Split, All-in, Tables, Statistics and Quit another letter: press the row, then the new letter. If another action already has it, the two swap. Y and N can't be chosen, because they answer questions. The table below shows the default keys; the console version always uses them.
 
 Every choice is a single key press; only your name is typed and confirmed with Enter.
@@ -166,6 +168,8 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 ### Unreleased
 
 - Edge smoothing has a new kind: TAA. It mixes several frames, so the table, cards and chips get completely smooth while they lie still. Moving cards and chips stay sharp and leave no trail. The game still starts with MSAA 4×.
+- For NVIDIA RTX cards there are DLAA and DLSS with three qualities, but only if you build the game yourself with the feature `dlss`.
+- The rows of the settings are a little closer together.
 
 ### v0.5.0-alpha
 

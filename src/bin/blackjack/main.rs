@@ -173,6 +173,11 @@ struct BlackjackGame {
 }
 
 impl Game for BlackjackGame {
+    /// The number of this fame for NVIDIA. It must never change.
+    fn id() -> Option<u128> {
+        Some(0x638cdb74_03ac_40c9_afab_1bf53fe0665f)
+    }
+
     /// The window as the player chose it in the settings.
     fn window() -> WindowMode {
         Settings::load().window()
@@ -187,6 +192,7 @@ impl Game for BlackjackGame {
         let settings = Settings::load();
         engine.set_vsync(settings.vsync);
         engine.set_frame_rate(settings.frame_rate);
+        engine.set_dlss_quality(settings.dlss_quality);
         engine.set_smoothing(settings.smoothing);
         let texts = Texts::load(settings.language, &settings.keys);
         let cards = Cards::load(engine);
@@ -723,6 +729,7 @@ impl BlackjackGame {
             | Row::Window
             | Row::Resolution
             | Row::Smoothing
+            | Row::DlssQuality
             | Row::Vsync
             | Row::FrameRate => {}
             Row::Keys => {
@@ -748,6 +755,7 @@ impl BlackjackGame {
         }
         engine.set_vsync(now.vsync);
         engine.set_frame_rate(now.frame_rate);
+        engine.set_dlss_quality(now.dlss_quality);
         engine.set_smoothing(now.smoothing);
         if let Err(error) = now.store() {
             let values = [("error", error.to_string().into())];

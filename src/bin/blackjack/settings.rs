@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use blackjack::save;
 use loadoutlab_engine::{
-    Screen, SettingValue, SettingsFile, Smoothing, WindowMode, system_language,
+    DlssQuality, Screen, SettingValue, SettingsFile, Smoothing, WindowMode, system_language,
 };
 
 use crate::keys::{Command, Keys};
@@ -41,12 +41,21 @@ const FRAME_RATES: [u32; 4] = [30, 60, 120, 240];
 const UNLIMITED: &str = "unlimited";
 
 /// The kinds of edge smoothing and how they stand in the file.
-const SMOOTHINGS: [(Smoothing, &str); 5] = [
+const SMOOTHINGS: [(Smoothing, &str); 7] = [
     (Smoothing::Off, "off"),
     (Smoothing::Msaa2, "msaa2"),
     (Smoothing::Msaa4, "msaa4"),
     (Smoothing::Msaa8, "msaa8"),
     (Smoothing::Taa, "taa"),
+    (Smoothing::Dlaa, "dlaa"),
+    (Smoothing::Dlss, "dlss"),
+];
+
+/// The qualities of DLSS and how they stand in the file.
+const DLSS_QUALITIES: [(DlssQuality, &str); 3] = [
+    (DlssQuality::Performance, "performance"),
+    (DlssQuality::Balanced, "balanced"),
+    (DlssQuality::Quality, "quality"),
 ];
 
 /// A language of the game.
@@ -106,6 +115,8 @@ pub struct Settings {
     /// How the edges of cards and chips are smoothed. The graphics card may only be able to do a
     /// weaker kind; then that one counts.
     pub smoothing: Smoothing,
+    /// How small Dlss draws the table. It only counts while DLSS is chosen.
+    pub dlss_quality: DlssQuality,
     /// Every frame waits for the screen.
     pub vsync: bool,
     /// The most frames per second; `None` is no limit.
@@ -191,6 +202,14 @@ impl Settings {
         }
     }
 
+    /// The next better or weaker quality of DLSS, or None at the end.
+    pub fn next_dlss_quality(&self, better: bool) -> Option<DlssQuality> {
+        let all = DlssQuality::ALL;
+        let now = all.iter().position(|&quality| quality == self.dlss_quality)?;
+        let next = if better { now + 1 } else { now.checked_sub(1)? };
+        all.get(next).copied()
+    }
+
     /// The resolution that counts on this screen: the size of the window, or the resolution in
     /// fullscreen.
     pub fn resolution(&self, screen: Option<Screen>) -> (u32, u32) {
@@ -255,6 +274,7 @@ impl Settings {
         let speed = file.number("general", "speed");
         let frame_rate = file.number("window", "frame_rate");
         let smoothing = file.text("window", "smoothing");
+        let dlss_quality = file.text("window", "dlss_quality");
         // Only what the game knows itself; None for everything else.
         let resolution = |name| {
             let text = file.text("window", name)?;
@@ -288,6 +308,10 @@ impl Settings {
                 .into_iter()
                 .find(|&(_, name)| Some(name) == smoothing)
                 .map_or(Smoothing::Msaa4, |(kind, _)| kind),
+                dlss_quality: DLSS_QUALITIES
+                    .into_iter()
+                    .find(|&(_, name)| Some(name) == dlss_quality)
+                    .map_or(DlssQuality::Quality, |(quality, _)| quality),
             vsync: file.flag("window", "vsync").unwrap_or(true),
             frame_rate: frame_rate
                 .and_then(|rate| u32::try_from(rate).ok())
@@ -308,6 +332,11 @@ impl Settings {
         for (kind, name) in SMOOTHINGS {
             if kind == self.smoothing {
                 file.set("window", "smoothing", name.into());
+            }
+        }
+        for (quality, name) in DLSS_QUALITIES {
+            if quality == self.dlss_quality {
+                file.set("window", "dlss_quality", name.into());
             }
         }
         file.set("window", "vsync", self.vsync.into());
@@ -382,6 +411,7 @@ mod tests {
             size: (1920, 1080),
             resolution: Some((3200, 1800)),
             smoothing: Smoothing::Msaa8,
+            dlss_quality: DlssQuality::Balanced,
             vsync: false,
             frame_rate: Some(120),
             keys: Keys::default(),
@@ -412,6 +442,20 @@ mod tests {
     }
 
     #[test]
+    fn every_dlss_quality_comes_back_from_the_file() {
+        assert_eq!(DLSS_QUALITIES.map(|(quality, _)| quality), DlssQuality::ALL);
+        for dlss_quality in DlssQuality::ALL {
+            let settings = Settings {
+                dlss_quality,
+                ..Settings::first(None)
+            };
+            let mut file = SettingsFile::default();
+            settings.write(&mut file);
+            assert_eq!(Settings::from_file(&file, None).dlss_quality, dlss_quality);
+        }
+    }
+
+    #[test]
     fn a_value_that_makes_no_sense_is_the_default() {
         let mut file = SettingsFile::default();
         file.set("general", "language", "klingon".into());
@@ -419,6 +463,7 @@ mod tests {
         file.set("window", "size", "1x1".into());
         file.set("window", "resolution", "huge".into());
         file.set("window", "smoothing", "msaa3".into());
+        file.set("window", "dlss_quality", "ultra".into());
         file.set("window", "vsync", 1.into());
         file.set("window", "frame_rate", 75.into());
         file.set("keys", "hit", "HH".into());
@@ -485,6 +530,24 @@ mod tests {
         settings.smoothing = Smoothing::Off;
         assert_eq!(next(&settings, true), Some(Smoothing::Msaa4));
         assert_eq!(next(&settings, false), None);
+    }
+
+    #[test]
+    fn the_dlss_quality_ends_on_both_sides() {
+        let mut settings = Settings::first(None);
+        // It starts with the best one.
+        assert_eq!(settings.dlss_quality, DlssQuality::Quality);
+        assert_eq!(settings.next_dlss_quality(true), None);
+        let mut way = Vec::new();
+        while let Some(weaker) = settings.next_dlss_quality(false) {
+            settings.dlss_quality = weaker;
+            way.push(weaker);
+        }
+        assert_eq!(way, [DlssQuality::Balanced, DlssQuality::Performance]);
+        assert_eq!(
+            settings.next_dlss_quality(true),
+            Some(DlssQuality::Balanced)
+        );
     }
 
     #[test]

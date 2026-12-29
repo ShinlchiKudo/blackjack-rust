@@ -14,6 +14,8 @@ pub enum Row {
     Window,
     Resolution,
     Smoothing,
+    /// Only there while the edge smoothing is DLSS.
+    DlssQuality,
     Vsync,
     FrameRate,
     Keys,
@@ -23,12 +25,13 @@ pub enum Row {
 
 impl Row {
     /// All of them, from the top down.
-    pub const ALL: [Row; 9] = [
+    pub const ALL: [Row; 10] = [
         Row::Language,
         Row::Speed,
         Row::Window,
         Row::Resolution,
         Row::Smoothing,
+        Row::DlssQuality,
         Row::Vsync,
         Row::FrameRate,
         Row::Keys,
@@ -43,6 +46,7 @@ impl Row {
             Row::Window => "settings-window",
             Row::Resolution => "settings-resolution",
             Row::Smoothing => "settings-smoothing",
+            Row::DlssQuality => "settings-dlss-quality",
             Row::Vsync => "settings-vsync",
             Row::FrameRate => "settings-frame-rate",
             Row::Keys => "settings-keys",
@@ -121,9 +125,15 @@ impl SettingsMenu {
         };
     }
 
-    /// False for the dimmed row: "Apply" needs a change.
+    /// Whether this row is there at all: the quality of DLSS comes and goes with DLSS.
+    pub fn is_shown(&self, row: Row) -> bool {
+        let smoothing = self.draft.smoothing.among(&self.smoothings);
+        row != Row::DlssQuality || smoothing == Smoothing::Dlss
+    }
+
+    /// False for a row that isn't there, and for the dimmed one: "Apply" needs a change.
     pub fn is_possible(&self, row: Row) -> bool {
-        row != Row::Apply || self.draft != self.current
+        self.is_shown(row) && (row != Row::Apply || self.draft != self.current)
     }
 
     /// Chooses the next row below (`down`) or above that isn't dimmed. It goes around.
@@ -155,6 +165,7 @@ impl SettingsMenu {
             Row::Smoothing => {
                 settings.smoothing = settings.next_smoothing(right, &self.smoothings)?;
             }
+            Row::DlssQuality => settings.dlss_quality = settings.next_dlss_quality(right)?,
             Row::FrameRate => settings.frame_rate = settings.next_frame_rate(right)?,
             Row::Keys | Row::Apply => return None,
         }
@@ -220,6 +231,7 @@ impl SettingsMenu {
 mod tests {
     use super::*;
     use crate::settings::Language;
+    use loadoutlab_engine::DlssQuality;
 
     /// The open settings of a first start on a Full HD screen.
     fn menu() -> SettingsMenu {
@@ -269,7 +281,10 @@ mod tests {
     #[test]
     fn the_arrow_keys_skip_dimmed_rows_and_go_around() {
         let mut menu = menu();
-        assert_eq!(way(&mut menu), Row::ALL[..8]);
+        let possible = Row::ALL.map(|row| menu.is_possible(row).then_some(row));
+        let possible: Vec<Row> = possible.into_iter().flatten().collect();
+        assert!(!possible.contains(&Row::Apply));
+        assert_eq!(way(&mut menu), possible);
         menu.step(Row::Window, true);
         // Now there is something to apply.
         assert!(way(&mut menu).contains(&Row::Apply));
@@ -308,6 +323,24 @@ mod tests {
         menu.step(Row::Smoothing, false);
         assert_eq!(menu.draft.smoothing, Smoothing::Off);
         assert!(menu.can_step(Row::Smoothing, true) && !menu.can_step(Row::Smoothing, false));
+    }
+
+    #[test]
+    fn the_dlss_quality_is_only_there_with_dlss() {
+        let mut menu = menu();
+        menu.smoothings = Smoothing::ALL.to_vec();
+        menu.draft.smoothing = Smoothing::Dlaa;
+        assert!(!menu.is_shown(Row::DlssQuality) && !way(&mut menu).contains(&Row::DlssQuality));
+        // It is there at once, before the change is applied.
+        menu.step(Row::Smoothing, true);
+        assert_eq!(menu.draft.smoothing, Smoothing::Dlss);
+        assert!(menu.is_shown(Row::DlssQuality) && way(&mut menu).contains(&Row::DlssQuality));
+        assert!(!menu.can_step(Row::DlssQuality, true));
+        menu.step(Row::DlssQuality, false);
+        assert_eq!(menu.draft.dlss_quality, DlssQuality::Balanced);
+        // Saved on a computer with a better card: here DLSS is TAA, so there is no quality.
+        menu.smoothings = vec![Smoothing::Off, Smoothing::Msaa4, Smoothing::Taa];
+        assert!(!menu.is_shown(Row::DlssQuality) && !menu.is_possible(Row::DlssQuality));
     }
 
     #[test]
