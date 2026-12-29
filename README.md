@@ -139,7 +139,7 @@ cargo test
 
 ## Art
 
-The card images in `assets/cards/` are made with AI: the parts (suit symbols, faces, ornaments, logo) come from Nano Banana 3, and a script (`build_cards.py`) puts them together into all 53 cards. The chip artwork in `assets/chips/` was created with Nano Banana 3 and prepared with Imagegen. The font is [Fredoka](https://github.com/google/fonts/tree/main/ofl/fredoka) (SIL Open Font License). Every asset with its source and license is listed in [`assets/CREDITS.md`](assets/CREDITS.md).
+The card images in `assets/cards/` are made with AI: the parts (suit symbols, faces, ornaments, logo) come from Nano Banana 3, and a script (`build_cards.py`) puts them together into all 53 cards. The chip artwork in `assets/chips/` was created with Nano Banana 3 and prepared with Imagegen. The intro in `assets/intro/`, which the game doesn't play yet, was made with ChatGPT, also its sound. The font is [Fredoka](https://github.com/google/fonts/tree/main/ofl/fredoka) (SIL Open Font License). Every asset with its source and license is listed in [`assets/CREDITS.md`](assets/CREDITS.md).
 
 ## What's next
 
@@ -157,7 +157,7 @@ The code and the artwork are licensed under either of
 
 at your option.
 
-The Loadout Lab logo is not covered by this license: all rights reserved. It appears on the card back (`assets/cards/back.png`) and in the `logo_3d` files under `assets/cards/parts/`. You may share it as part of this unchanged game; for your own version, please use a different card back.
+The Loadout Lab logo is not covered by this license: all rights reserved. It appears on the card back (`assets/cards/back.png`), in the `logo_3d` files under `assets/cards/parts/` and in the intro (`assets/intro/loadout-lab.webm`). You may share it as part of this unchanged game; for your own version, please use a different card back and leave out the intro.
 
 The fonts (SIL Open Font License) and the table cloth from Poly Haven (CC0) keep their own licenses; see [`assets/CREDITS.md`](assets/CREDITS.md).
 
