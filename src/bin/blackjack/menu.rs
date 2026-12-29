@@ -8,16 +8,18 @@ pub enum MenuItem {
     NewGame,
     Options,
     Statistics,
+    Credits,
     Quit,
 }
 
 impl MenuItem {
     /// All of them, from the top down.
-    pub const ALL: [MenuItem; 5] = [
+    pub const ALL: [MenuItem; 6] = [
         MenuItem::Continue,
         MenuItem::NewGame,
         MenuItem::Options,
         MenuItem::Statistics,
+        MenuItem::Credits,
         MenuItem::Quit,
     ];
 
@@ -28,6 +30,7 @@ impl MenuItem {
             MenuItem::NewGame => "menu-new-game",
             MenuItem::Options => "menu-options",
             MenuItem::Statistics => "menu-statistics",
+            MenuItem::Credits => "menu-credits",
             MenuItem::Quit => "menu-quit",
         }
     }
@@ -116,14 +119,20 @@ mod tests {
 
     #[test]
     fn the_arrow_keys_skip_dimmed_buttons_and_go_around() {
-        use MenuItem::{Continue, NewGame, Options, Quit, Statistics};
+        use MenuItem::{Continue, Credits, NewGame, Options, Quit, Statistics};
         assert_eq!(way(true, true), MenuItem::ALL);
         assert_eq!(
             way(false, true),
-            [Continue, Quit, Statistics, Options, NewGame]
+            [Continue, Quit, Credits, Statistics, Options, NewGame]
         );
-        assert_eq!(way(true, false), [NewGame, Options, Statistics, Quit]);
-        assert_eq!(way(false, false), [NewGame, Quit, Statistics, Options]);
+        assert_eq!(
+            way(true, false),
+            [NewGame, Options, Statistics, Credits, Quit]
+        );
+        assert_eq!(
+            way(false, false),
+            [NewGame, Quit, Credits, Statistics, Options]
+        );
     }
 
     #[test]

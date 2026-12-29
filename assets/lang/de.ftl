@@ -11,7 +11,24 @@ menu-continue = Weiterspielen
 menu-new-game = Neues Spiel
 menu-options = Optionen
 menu-statistics = Statistik
+menu-credits = Credits
 menu-quit = Beenden
+
+## Credits: they run over the screen, names stand in the program
+
+credits-game-by = Ein Spiel von Loadout Lab
+credits-design = Idee, Programm und Gestaltung
+credits-pictures = Bilder und Ton
+credits-made-with-ai = mit KI erstellt
+credits-cloth = Tischtuch
+credits-cloth-by = fotografiert von colormass, bearbeitet von Rico Cilliers
+credits-fonts = Schriften
+credits-fonts-by = von The Fredoka Project Authors und The Noto Project Authors
+credits-technology = Technik
+credits-libraries = und viele weitere freie Bibliotheken
+credits-licenses = Ihre Lizenztexte liegen jedem Download im Ordner „licenses“ bei.
+credits-smoothing = Kantenglättung
+credits-goodbye = Danke fürs Spielen!
 
 ## Name entry
 

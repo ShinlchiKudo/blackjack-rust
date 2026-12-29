@@ -8,6 +8,7 @@
 //! ones of the menus and of the settings have no keys of their own. Most buttons look raised (see
 //! `raised`).
 
+mod credits_view;
 mod menu_view;
 mod raised;
 mod settings_view;
@@ -465,6 +466,7 @@ pub fn hud(engine: &Engine, view: &View) -> Hud {
                 settings_view::keys(&mut hud, engine, view);
             }
         }
+        Screen::Credits(credits) => credits_view::credits(&mut hud, engine, view, credits),
         Screen::QuitQuestion { .. } => {
             money(&mut hud, engine, view);
             let mut text = texts.get("quit-question");

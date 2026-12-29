@@ -71,6 +71,10 @@ jobs:
           rm -r "$folder/assets/cards/parts"
           rm -rf "$folder/assets/chips/parts"
           rm "$folder/assets/cards/PROMPTS.md" "$folder/assets/cards/build_cards.py"
+      - name: Add the license texts of all libraries inside the program
+        run: |
+          python=$(command -v python3 || command -v python)
+          "$python" .github/scripts/licenses.py "BlackjackSimulator $VERSION/licenses"
       - name: Pack the zip file
         env:
           ZIP: BlackjackSimulator-${{ inputs.version }}-${{ matrix.system }}.zip

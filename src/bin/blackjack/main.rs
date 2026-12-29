@@ -9,6 +9,7 @@ mod assets;
 mod camera;
 mod cards;
 mod chips;
+mod credits;
 mod furniture;
 mod hud;
 mod intro;
@@ -38,6 +39,7 @@ use camera::Camera;
 use cards::Cards;
 use chips::special::Ready;
 use chips::{Chips, Target};
+use credits::Credits;
 use hud::{Click, Hud, Look, Place};
 use intro::Intro;
 use keys::{Command, YES, upper_case};
@@ -104,6 +106,8 @@ enum Screen {
     Settings,
     /// The page of the settings with the keys.
     Keys,
+    /// The credits, from the main menu. They lead back there by themselves.
+    Credits(Credits),
     /// "Leave the table?": to the main menu or to the desktop. Any other key leads back.
     QuitQuestion { from: Origin },
 }
@@ -291,6 +295,12 @@ impl Game for BlackjackGame {
             Screen::Statistics { from } => self.screen = from.screen(),
             Screen::Settings => self.in_settings(key, engine),
             Screen::Keys => self.choose_keys(key),
+            Screen::Credits(_) => {
+                // Any other key does nothing, so nobody ends them by accident.
+                if key == Key::Escape {
+                    self.screen = Screen::MainMenu;
+                }
+            }
             Screen::QuitQuestion { from } => self.quit_question(key, from, engine),
         }
     }
@@ -350,6 +360,12 @@ impl Game for BlackjackGame {
         engine.set_camera(eye, target);
         self.drag_slider(engine);
         self.let_go(engine);
+        if let Screen::Credits(credits) = &mut self.screen {
+            let (top_left, bottom_right) = engine.window_corners();
+            if !credits.update(seconds, bottom_right.y - top_left.y) {
+                self.screen = Screen::MainMenu;
+            }
+        }
         let speed = self.settings.current.pace();
         self.playback.speed = speed;
         self.chips.selection.speed = speed;
@@ -374,7 +390,10 @@ impl BlackjackGame {
     /// True for the main menu and the screens it leads to: the table is only decoration there.
     fn is_outside(&self) -> bool {
         match self.screen {
-            Screen::Intro(_) | Screen::MainMenu | Screen::NameEntry { .. } => true,
+            Screen::Intro(_)
+            | Screen::MainMenu
+            | Screen::NameEntry { .. }
+            | Screen::Credits(_) => true,
             Screen::Statistics { from } => from == Origin::MainMenu,
             Screen::Settings | Screen::Keys => self.settings.from_menu,
             Screen::Table
@@ -500,6 +519,7 @@ impl BlackjackGame {
                     from: Origin::MainMenu,
                 };
             }
+            MenuItem::Credits => self.screen = Screen::Credits(Credits::default()),
             // Everything is saved already, so there is nothing to ask.
             MenuItem::Quit => engine.close(),
         }

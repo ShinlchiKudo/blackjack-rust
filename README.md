@@ -104,9 +104,10 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 
 | File | What it does |
 | --- | --- |
-| `main.rs` | The screens (main menu, name entry, table, menu at the table, table choice, statistics, settings with the keys, quit question); turns keys and clicks into actions, saves, and puts the cards on the table |
+| `main.rs` | The screens (main menu, name entry, table, menu at the table, table choice, statistics, settings with the keys, credits, quit question); turns keys and clicks into actions, saves, and puts the cards on the table |
 | `loading.rs` | The loading screen: its picture and its bar |
 | `intro.rs` | What comes before the main menu: the intro, and how to skip it |
+| `credits.rs` | What the credits say, and where every line is at which moment |
 | `menu.rs` | The buttons of the main menu and of the menu at the table, and how Up and Down go through them |
 | `settings.rs` | The settings: their defaults and limits, reading and writing `settings.toml` |
 | `settings_menu.rs` | The chosen row and the changes in the settings until "Apply" |
@@ -117,6 +118,7 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `table_cards.rs` | Every card on the table: where it lies and how it moves there (dealt, turned over, split, collected) |
 | `hud.rs` | Which texts and buttons are on each screen, and where |
 | `hud/menu_view.rs` | How the main menu, the entry of the name and the menu at the table look |
+| `hud/credits_view.rs` | How the credits look |
 | `hud/raised.rs` | The green, red and brown buttons that look 3D |
 | `hud/settings_view.rs` | How the settings look: rows, arrows and the sliders |
 | `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie, how big the cloth is, and where the player sees it from |
@@ -164,6 +166,8 @@ The Loadout Lab logo is not covered by this license: all rights reserved. It app
 
 The fonts (SIL Open Font License) and the table cloth from Poly Haven (CC0) keep their own licenses; see [`assets/CREDITS.md`](assets/CREDITS.md).
 
+The libraries inside the program keep their own licenses, too. The script [`licenses.py`](.github/scripts/licenses.py) collects their texts for every new download, in the folder `licenses` next to the game.
+
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 ## Changelog
@@ -172,6 +176,8 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 - A small window with a bar shows how far loading is. The empty white window at the start is gone.
 - The menus have a new look: a golden title, and buttons in green, wood brown and red that go down when you press them.
+- New in the main menu: the credits. They run over the screen as in a film; Esc or "Back" ends them.
+- Every download now contains the license texts of all libraries, in the folder `licenses`.
 - The game starts with an intro, a short video with sound. Any key or click skips it.
 - New setting: the volume. It starts at 50 %.
 - Edge smoothing has a new kind: TAA. It mixes several frames, so the table, cards and chips get completely smooth while they lie still. Moving cards and chips stay sharp and leave no trail. The game still starts with MSAA 4×.

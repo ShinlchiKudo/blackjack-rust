@@ -170,8 +170,8 @@ pub fn keys(hud: &mut Hud, engine: &Engine, view: &View) {
     raised_row(hud, engine, view, buttons, left, KEYS_BUTTONS);
 }
 
-/// The button that leads back, on both pages.
-fn back(view: &View) -> RaisedButton {
+/// The button that leads back, on both pages and in the credits.
+pub fn back(view: &View) -> RaisedButton {
     RaisedButton {
         text: view.texts.get("key-esc-back"),
         click: Click::Key(Key::Escape),

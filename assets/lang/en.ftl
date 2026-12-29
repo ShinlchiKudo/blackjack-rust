@@ -15,7 +15,24 @@ menu-continue = Continue
 menu-new-game = New game
 menu-options = Options
 menu-statistics = Statistics
+menu-credits = Credits
 menu-quit = Quit
+
+## Credits: they run over the screen, names stand in the program
+
+credits-game-by = A game by Loadout Lab
+credits-design = Idea, program and design
+credits-pictures = Pictures and sound
+credits-made-with-ai = made with AI
+credits-cloth = Table cloth
+credits-cloth-by = photographed by colormass, processed by Rico Cilliers
+credits-fonts = Fonts
+credits-fonts-by = by The Fredoka Project Authors and The Noto Project Authors
+credits-technology = Technology
+credits-libraries = and many more free libraries
+credits-licenses = Their license texts come with every download, in the folder “licenses”.
+credits-smoothing = Edge smoothing
+credits-goodbye = Thanks for playing!
 
 ## Name entry
 

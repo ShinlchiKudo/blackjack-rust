@@ -69,7 +69,7 @@ fn line(text: String, y: f32) -> Label {
     row_text(text, x, y, WHITE)
 }
 
-/// The main menu: whose game can go on, and the five buttons.
+/// The main menu: whose game can go on, and the six buttons.
 pub fn main_menu(hud: &mut Hud, view: &View) {
     title(hud, view);
     if view.has_save {
@@ -85,7 +85,9 @@ pub fn main_menu(hud: &mut Hud, view: &View) {
         possible: item.is_possible(view.has_save),
         kind: match item {
             MenuItem::Continue => Kind::Green,
-            MenuItem::NewGame | MenuItem::Options | MenuItem::Statistics => Kind::Wood,
+            MenuItem::NewGame | MenuItem::Options | MenuItem::Statistics | MenuItem::Credits => {
+                Kind::Wood
+            }
             MenuItem::Quit => Kind::Red,
         },
     });
