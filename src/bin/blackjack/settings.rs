@@ -356,9 +356,15 @@ impl Settings {
                     .find(|&(_, name)| Some(name) == dlss_quality)
                     .map_or(DlssQuality::Quality, |(quality, _)| quality),
             vsync: file.flag("window", "vsync").unwrap_or(true),
-            frame_rate: frame_rate
-                .and_then(|rate| u32::try_from(rate).ok())
-                .filter(|rate| FRAME_RATES.contains(rate)),
+            // Without a limit a strong graphics card works as hard as it can and may hum. So that
+            // only counts when the player chose it.
+            frame_rate: match file.text("window", "frame_rate") {
+                Some(UNLIMITED) => None,
+                _ => frame_rate
+                    .and_then(|rate| u32::try_from(rate).ok())
+                    .filter(|rate| FRAME_RATES.contains(rate))
+                    .or(Some(60)),
+            },
             keys,
         }
     }
@@ -562,11 +568,16 @@ mod tests {
     #[test]
     fn the_frame_rate_ends_without_a_limit() {
         let mut settings = Settings::first(None);
-        // At first the screen sets the pace.
+        // It starts with a limit that no graphics card has to work hard for.
         assert!(settings.vsync);
-        assert_eq!(settings.frame_rate, None);
-        assert_eq!(settings.next_frame_rate(true), None);
+        assert_eq!(settings.frame_rate, Some(60));
         let mut way = Vec::new();
+        while let Some(higher) = settings.next_frame_rate(true) {
+            settings.frame_rate = higher;
+            way.push(higher);
+        }
+        assert_eq!(way, [Some(120), Some(240), None]);
+        way.clear();
         while let Some(lower) = settings.next_frame_rate(false) {
             settings.frame_rate = lower;
             way.push(lower);

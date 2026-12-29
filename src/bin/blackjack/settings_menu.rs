@@ -336,11 +336,14 @@ mod tests {
         assert_eq!(resolution(&menu), (1920, 1080));
         assert!(menu.can_step(Row::Resolution, false) && !menu.can_step(Row::Resolution, true));
         assert!(!menu.can_step(Row::Keys, true));
-        // No limit for the frames comes last, and it is the first choice.
+        // 60 frames are the first choice, and no limit for them comes last.
+        for limit in [Some(60), Some(120), Some(240)] {
+            assert_eq!(menu.draft.frame_rate, limit);
+            assert!(menu.can_step(Row::FrameRate, true));
+            menu.step(Row::FrameRate, true);
+        }
+        assert_eq!(menu.draft.frame_rate, None);
         assert!(!menu.can_step(Row::FrameRate, true));
-        menu.step(Row::FrameRate, false);
-        assert_eq!(menu.draft.frame_rate, Some(240));
-        assert!(menu.can_step(Row::FrameRate, true));
         // The card of this test can do two kinds of edge smoothing.
         assert!(!menu.can_step(Row::Smoothing, true));
         menu.step(Row::Smoothing, false);
