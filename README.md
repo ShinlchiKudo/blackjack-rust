@@ -39,7 +39,7 @@ Click a chip to select it. It rises and spins once. Click it again, click its or
 
 To compare the chip lettering and card details without opening a save, run `cargo run -- --preview-chips`. The preview starts at table 10. Either horizontal arrow switches between tables 1 and 10. Esc closes the window.
 
-While the graphic version loads, a small window shows how far it is. Then a short intro with sound starts; any key or click skips it. After it comes the main menu: Continue (with a save), New game, Options (the settings), Statistics and Quit. Click a button, or choose one with Up and Down and press Enter. The picture then glides to your seat; a click or key ends that at once.
+While the graphic version loads, a small window shows how far it is. Then a short intro with sound starts; any key or click skips it. After it comes the main menu: Continue (with a save), New game, Options (the settings), Statistics, Credits and Quit. Click a button, or choose one with Up and Down and press Enter. The picture then glides to your seat; a click or key ends that at once.
 
 At the table, Esc opens a menu with Resume, Settings, Stats and Quit. It works like the main menu, and Esc closes it again.
 
@@ -172,18 +172,20 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ## Changelog
 
-### Unreleased
+### v0.6.0-alpha
 
-- A small window with a bar shows how far loading is. The empty white window at the start is gone.
+- The game starts with an intro, a short video with sound. Any key or click skips it.
 - The menus have a new look: a golden title, and buttons in green, wood brown and red that go down when you press them.
 - New in the main menu: the credits. They run over the screen as in a film; Esc or "Back" ends them.
-- Every download now contains the license texts of all libraries, in the folder `licenses`.
-- The game starts with an intro, a short video with sound. Any key or click skips it.
-- New setting: the volume. It starts at 50 %.
+- A small window with a bar shows how far loading is. The empty white window at the start is gone.
+- New setting: the volume. It starts at 50 %. So far only the intro has sound.
 - Edge smoothing has a new kind: TAA. It mixes several frames, so the table, cards and chips get completely smooth while they lie still. Moving cards and chips stay sharp and leave no trail. The game still starts with MSAA 4×.
-- For NVIDIA RTX cards there are DLAA and DLSS with three qualities, but only if you build the game yourself with the feature `dlss`.
 - The frame rate limit starts at 60 now. If your settings already say something else, they stay as they are.
 - The rows of the settings are a little closer together.
+- Every download now contains the license texts of all libraries, in the folder `licenses`.
+- For NVIDIA RTX cards there are DLAA and DLSS with three qualities, but only if you build the game yourself with the feature `dlss`. The downloads don't have them.
+
+Your save and your settings from an earlier version still work. This version was played only on Windows so far, not on Linux.
 
 ### v0.5.0-alpha
 

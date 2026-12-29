@@ -71,6 +71,8 @@ jobs:
           rm -r "$folder/assets/cards/parts"
           rm -rf "$folder/assets/chips/parts"
           rm "$folder/assets/cards/PROMPTS.md" "$folder/assets/cards/build_cards.py"
+          # Only a build with the feature "dlss" shows this picture.
+          rm "$folder/assets/intro/nvidia-background.png"
       - name: Add the license texts of all libraries inside the program
         run: |
           python=$(command -v python3 || command -v python)
