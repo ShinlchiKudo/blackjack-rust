@@ -10,6 +10,7 @@ mod camera;
 mod cards;
 mod chips;
 mod credits;
+mod dealing_shoe;
 mod furniture;
 mod hud;
 mod intro;
@@ -22,6 +23,7 @@ mod playback;
 mod preview;
 mod settings;
 mod settings_menu;
+mod shuffling;
 mod sign;
 mod table_cards;
 mod texts;
@@ -40,6 +42,7 @@ use cards::Cards;
 use chips::special::Ready;
 use chips::{Chips, Target};
 use credits::Credits;
+use dealing_shoe::DealingShoe;
 use hud::{Click, Hud, Look, Place};
 use intro::Intro;
 use keys::{Command, YES, upper_case};
@@ -161,8 +164,10 @@ struct BlackjackGame {
     chips: Chips,
     /// The table whose bets stand on the chips; it doesn't change during a round.
     chip_table: u32,
-    /// The table, the shoe and the discard pile; they never move.
+    /// The table and the oval on it; they never change.
     furniture: Vec<Object>,
+    /// The shoe and the holder for the used cards.
+    dealing_shoe: DealingShoe,
     /// The small sign with the whole bet of the round, and with the dealer's Blackjack.
     sign: BetSign,
     /// What the displays at the table need from the assets.
@@ -182,7 +187,7 @@ struct BlackjackGame {
 }
 
 impl Game for BlackjackGame {
-    /// The number of this fame for NVIDIA. It must never change.
+    /// The number of this game for NVIDIA. It must never change.
     fn id() -> Option<u128> {
         Some(0x638cdb74_03ac_40c9_afab_1bf53fe0665f)
     }
@@ -211,7 +216,9 @@ impl Game for BlackjackGame {
         let texts = Texts::load(settings.language, &settings.keys);
         let cards = Cards::load(engine);
         let chips = Chips::load(engine);
-        let furniture = layout::furniture(engine, &cards);
+        let wood = furniture::wood(engine);
+        let furniture = layout::furniture(engine, wood);
+        let dealing_shoe = DealingShoe::load(engine, wood);
         let sign = BetSign::load(engine);
         let look = Look::load(engine);
         // The same save as the console version.
@@ -233,6 +240,7 @@ impl Game for BlackjackGame {
             chips,
             chip_table: 1,
             furniture,
+            dealing_shoe,
             sign,
             look,
             playback,
@@ -972,8 +980,14 @@ impl BlackjackGame {
         engine.objects.clear();
         engine.objects.extend_from_slice(&self.furniture);
         // Every card where it is right now, on its place or on its way.
-        let cards = self.playback.table_cards.objects(&self.cards);
-        engine.objects.extend(cards);
+        let table_cards = &self.playback.table_cards;
+        engine.objects.extend(table_cards.objects(&self.cards));
+        let shoe = self.dealing_shoe.objects(
+            &self.cards,
+            table_cards.stock,
+            table_cards.shuffling.as_ref(),
+        );
+        engine.objects.extend(shoe);
         let view = hud::View {
             screen: &self.screen,
             outside: self.is_outside(),

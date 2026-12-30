@@ -23,7 +23,7 @@ const WOOD_TILE: f32 = 0.60;
 /// The colors of leather and wood. Their images are very dark, so this makes them brighter and
 /// a bit less red.
 const LEATHER_TINT: Vec3 = Vec3::new(1.8, 2.3, 2.75);
-const WOOD_TINT: Vec3 = Vec3::new(1.5, 2.0, 2.85);
+pub const WOOD_TINT: Vec3 = Vec3::new(1.5, 2.0, 2.85);
 
 /// The leather rim: how wide and how high it is.
 const RIM_WIDTH: f32 = 0.060;
@@ -67,14 +67,14 @@ const RULES: [(&str, f32, f32); 3] = [
 
 /// Corners and triangles of one shape.
 #[derive(Default)]
-struct Shape {
-    vertices: Vec<Vertex>,
-    indices: Vec<u16>,
+pub struct Shape {
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u16>,
 }
 
 impl Shape {
     /// Adds a corner and returns its number.
-    fn corner(&mut self, position: Vec3, uv: Vec2, color: Vec3) -> u16 {
+    pub fn corner(&mut self, position: Vec3, uv: Vec2, color: Vec3) -> u16 {
         self.vertices.push(Vertex {
             position: position.to_array(),
             uv: uv.to_array(),
@@ -89,7 +89,7 @@ impl Shape {
     }
 
     /// The shape lying in its place on the table.
-    fn object(&self, engine: &mut Engine, label: &str, texture: TextureId) -> Object {
+    pub fn object(&self, engine: &mut Engine, label: &str, texture: TextureId) -> Object {
         let mesh: MeshId = engine.mesh(label, &self.vertices, &self.indices);
         Object {
             mesh,
@@ -284,17 +284,24 @@ fn print(engine: &mut Engine) -> Vec<Object> {
     objects
 }
 
-/// Everything the table is made of, with its print. The font must be loaded.
-pub fn table(engine: &mut Engine) -> Vec<Object> {
-    let mut tiles = |name: &str| {
-        engine
-            .load_tiles(assets::path(&format!("textures/{name}.png")))
-            .unwrap_or_else(|error| panic!("could not load {name}: {error}"))
-    };
-    let fabric = tiles("table-fabric");
-    let leather = tiles("table-fabric_leather");
-    let wood = tiles("table-wood");
+/// Loads one of the images that repeat.
+fn tiles(engine: &mut Engine, name: &str) -> TextureId {
+    engine
+        .load_tiles(assets::path(&format!("textures/{name}.png")))
+        .unwrap_or_else(|error| panic!("could not load {name}: {error}"))
+}
+
+/// The polished wood of the frame.
+pub fn wood(engine: &mut Engine) -> TextureId {
+    let wood = tiles(engine, "table-wood");
     engine.set_shine(wood, light::WOOD_SHINE);
+    wood
+}
+
+/// Everything the table is made of, with its print. The font must be loaded.
+pub fn table(engine: &mut Engine, wood: TextureId) -> Vec<Object> {
+    let fabric = tiles(engine, "table-fabric");
+    let leather = tiles(engine, "table-fabric_leather");
     let mut objects = vec![
         cloth().object(engine, "cloth", fabric),
         rim().object(engine, "leather rim", leather),

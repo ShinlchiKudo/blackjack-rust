@@ -18,6 +18,7 @@ Every file in `assets/` with its source and license. Add a line as soon as a fil
 | `textures/table-fabric.jpg`, `textures/table-fabric.png` | Floral Jacquard, original diffuse map and PNG copy | [Poly Haven](https://polyhaven.com/a/floral_jacquard), photography by colormass, processing by Rico Cilliers | [CC0](https://polyhaven.com/license) |
 | `textures/table-fabric_leather.png` | Dark brown leather for the padded rim | ShinlchiKudo with ChatGPT (AI-generated) | MIT OR Apache-2.0 |
 | `textures/gold-line.png` | Golden line with soft edges for the print along the rim | Made for this game with a few lines of Python | MIT OR Apache-2.0 |
+| `textures/card-edges.png` | The edges of a stack of cards, seen from the side | Made for this game with a few lines of Python | MIT OR Apache-2.0 |
 | `textures/bet-sign.png` | Front of the small sign with the bet: a golden rim around a piece of `textures/table-wood.png` | Made for this game with a few lines of Python | MIT OR Apache-2.0 |
 | `textures/table-button.png` | Small table for the button “Tables”: a picture of the game's own table, made of the textures in this list (cloth from Poly Haven) | Made for this game with a few lines of Python | MIT OR Apache-2.0 |
 | `textures/betting-spot.png` | Gold oval with shaded stitching and four upright suit symbols | Original vector artwork in `textures/parts/betting-spot.svg` | MIT OR Apache-2.0 |

@@ -85,6 +85,11 @@ impl Shoe {
         self.discard.len()
     }
 
+    /// How many cards are behind the cut card. Once no more are left, the shoe is shuffled.
+    pub fn cut(&self) -> usize {
+        self.cut
+    }
+
     /// True once the cut card was reached. Checked before a round, never during one.
     pub fn needs_reshuffle(&self) -> bool {
         self.cards.len() <= self.cut

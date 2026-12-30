@@ -221,6 +221,11 @@ impl Blackjack {
         self.phase
     }
 
+    /// The shoe, to show how many cards are in it and how many are used.
+    pub fn shoe(&self) -> &Shoe {
+        &self.shoe
+    }
+
     /// The player's hands of the current (or just finished) round.
     pub fn hands(&self) -> &[PlayerHand] {
         &self.hands

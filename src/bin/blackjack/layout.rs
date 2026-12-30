@@ -1,11 +1,14 @@
 //! Where everything lies on the table, in meters, seen from the player's seat:
 //! x points right, y up, z towards the player; the middle of the table top is (0, 0, 0).
 
-use loadoutlab_engine::glam::{Mat4, Vec2, Vec3};
-use loadoutlab_engine::{Engine, Object};
+use std::f32::consts::PI;
+
+use loadoutlab_engine::glam::{Mat4, Quat, Vec2, Vec3};
+use loadoutlab_engine::{Engine, Object, TextureId};
 
 use crate::assets;
-use crate::cards::{self, Cards};
+use crate::cards;
+use crate::dealing_shoe::{self, HOLDER_HEIGHT, SHOE_HEIGHT};
 use crate::furniture;
 use crate::light;
 
@@ -57,17 +60,17 @@ const HAND_STEP: f32 = 0.22;
 const ALL_HANDS: f32 = 0.6;
 
 /// Where the shoe stands: on the right, near the dealer.
-const SHOE: Vec3 = Vec3::new(0.34, 0.0, -0.22);
+pub const SHOE: Vec3 = Vec3::new(0.328, 0.0, -0.22);
+
+/// How far the shoe is turned, so its opening points to the middle of the table.
+pub const SHOE_TURN: f32 = -PI / 6.0;
 
 /// Where the discard pile lies: on the left, near the dealer.
-const DISCARD_PILE: Vec3 = Vec3::new(-0.34, 0.0, -0.22);
+pub const DISCARD_PILE: Vec3 = Vec3::new(-0.34, 0.0, -0.22);
 
-/// How high the discard pile is (about 40 cards).
-const DISCARD_PILE_HEIGHT: f32 = 0.012;
-
-/// How much higher a card is in the middle of its way from the shoe, in meters, so it passes
-/// above the cards already lying on the table.
-pub const SLIDE_LIFT: f32 = 0.01;
+/// The middle of the pile while the cards are shuffled: between the shoe and the holder, a bit
+/// closer to the player, so nothing stands in front of it.
+pub const SHUFFLING: Vec3 = Vec3::new(0.0, ABOVE_TABLE, -0.10);
 
 /// Positions the five chips in a shallow arc, with the center closest to the player.
 pub fn bet_chips(slot: usize) -> Vec3 {
@@ -75,22 +78,6 @@ pub fn bet_chips(slot: usize) -> Vec3 {
     let x = offset * 0.050;
     let z = 0.186 - offset * offset * 0.004;
     Vec3::new(x, ABOVE_TABLE, z)
-}
-
-/// Where a new card starts: inside the shoe, just above the felt, so it seems to slide out
-/// from under it.
-pub fn shoe_start() -> Vec3 {
-    SHOE + Vec3::new(0.0, 0.001, 0.0)
-}
-
-/// Where collected cards go: just above the top card of the discard pile.
-pub fn discard_top() -> Vec3 {
-    pile_top() + Vec3::new(0.0, ABOVE_TABLE, 0.0)
-}
-
-/// The top card of the discard pile, lying on the pile.
-fn pile_top() -> Vec3 {
-    DISCARD_PILE + Vec3::new(0.0, DISCARD_PILE_HEIGHT + ABOVE_TABLE, 0.0)
 }
 
 /// The place of the dealer's card number `index` (counted from 0).
@@ -184,23 +171,21 @@ pub(super) fn on_cloth(engine: &Engine, point: Vec2) -> bool {
     if !is_cloth(floor) {
         return false;
     }
-    for (center, width, length, height) in [
-        (SHOE, 0.11, 0.20, 0.09),
-        (
-            DISCARD_PILE,
-            cards::WIDTH,
-            cards::LENGTH,
-            DISCARD_PILE_HEIGHT,
-        ),
+    for (center, turn, size, [_, height]) in [
+        (SHOE, SHOE_TURN, dealing_shoe::SHOE, SHOE_HEIGHT),
+        (DISCARD_PILE, 0.0, dealing_shoe::HOLDER, HOLDER_HEIGHT),
     ] {
         let Some(top) = engine.point_at_height(point, height) else {
             continue;
         };
+        // Seen from the turned box itself, so its sides are straight again.
+        let seen = |place: Vec3| Quat::from_rotation_y(-turn) * (place - center);
+        let (floor, top) = (seen(floor), seen(top));
         let mut enter = 0.0_f32;
         let mut exit = 1.0_f32;
         for (start, delta, half) in [
-            (floor.x - center.x, top.x - floor.x, width * 0.5),
-            (floor.z - center.z, top.z - floor.z, length * 0.5),
+            (floor.x, top.x - floor.x, size.x * 0.5),
+            (floor.z, top.z - floor.z, size.y * 0.5),
         ] {
             if delta.abs() < 1e-7 {
                 if start.abs() > half {
@@ -219,35 +204,10 @@ pub(super) fn on_cloth(engine: &Engine, point: Vec2) -> bool {
     true
 }
 
-/// The things that never move: the table, the shoe and the discard pile.
-pub fn furniture(engine: &mut Engine, cards: &Cards) -> Vec<Object> {
-    let white = engine.white();
-    let shoe = engine.cuboid("shoe", 0.11, 0.09, 0.2, [0.45, 0.08, 0.08]);
-    let pile_color = [0.92, 0.9, 0.85];
-    let pile = engine.cuboid(
-        "discard pile",
-        cards::WIDTH,
-        DISCARD_PILE_HEIGHT,
-        cards::LENGTH,
-        pile_color,
-    );
-    let mut objects = furniture::table(engine);
+/// The things that never change: the table and the oval on it.
+pub fn furniture(engine: &mut Engine, wood: TextureId) -> Vec<Object> {
+    let mut objects = furniture::table(engine, wood);
     objects.push(betting_spot(engine));
-    objects.extend([
-        Object {
-            mesh: shoe,
-            texture: white,
-            transform: Mat4::from_translation(SHOE),
-            thing: None,
-        },
-        Object {
-            mesh: pile,
-            texture: white,
-            transform: Mat4::from_translation(DISCARD_PILE),
-            thing: None,
-        },
-        cards.back(Mat4::from_translation(pile_top())),
-    ]);
     objects
 }
 

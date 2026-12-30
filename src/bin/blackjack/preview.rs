@@ -5,6 +5,8 @@ use blackjack::table;
 use loadoutlab_engine::glam::{Mat4, Vec2};
 use loadoutlab_engine::{Anchor, Engine, FontId, Game, Key, Label};
 
+use crate::dealing_shoe::{DealingShoe, Stock};
+use crate::furniture;
 use crate::keys::Keys;
 use crate::light;
 use crate::settings::Language;
@@ -42,7 +44,15 @@ impl Game for Preview {
         engine.load_font(assets::path(FONT)).expect("preview font");
         let texts = Texts::load(Language::English, &Keys::default());
         let cards = Cards::load(engine);
-        engine.objects = layout::furniture(engine, &cards);
+        let wood = furniture::wood(engine);
+        engine.objects = layout::furniture(engine, wood);
+        let stock = Stock {
+            left: 200,
+            cut: 78,
+            used: 112,
+        };
+        let shoe = DealingShoe::load(engine, wood).objects(&cards, stock, None);
+        engine.objects.extend(shoe);
         for (rank, suit, position) in [
             (Rank::Ten, Suit::Hearts, layout::dealer_card(0)),
             (Rank::King, Suit::Spades, layout::dealer_card(1)),

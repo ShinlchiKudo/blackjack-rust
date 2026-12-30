@@ -35,6 +35,13 @@ pub const WOOD_SHINE: Shine = Shine {
     metal: 0.3,
 };
 
+/// Glass: a bright spot in the color of the lamp.
+pub const GLASS_SHINE: Shine = Shine {
+    strength: 0.60,
+    focus: 24.0,
+    metal: 0.0,
+};
+
 /// The chips: a small, weak spot, so also the black one keeps its color.
 pub const CHIP_SHINE: Shine = Shine {
     strength: 0.06,

@@ -8,14 +8,17 @@ use std::collections::VecDeque;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use blackjack::card::{Card, Rank, Suit};
+use blackjack::shoe::Shoe;
 use loadoutlab_engine::glam::Quat;
 use loadoutlab_engine::{Move, Mover, Object, Pose};
 
 use crate::cards::{self, Cards};
-use crate::layout;
+use crate::dealing_shoe::Stock;
+use crate::shuffling::Shuffling;
+use crate::{dealing_shoe, layout};
 
-/// Seconds for a card to slide from the shoe to its place.
-const SLIDE: f32 = 0.3;
+/// Seconds for a card to slide out of the shoe and to its place.
+const SLIDE: f32 = 0.45;
 
 /// Seconds for a card to turn over.
 const FLIP: f32 = 0.15;
@@ -23,12 +26,19 @@ const FLIP: f32 = 0.15;
 /// Seconds for the hands to move apart after a split.
 pub(crate) const REARRANGE: f32 = 0.3;
 
-/// Seconds for all cards to slide to the discard pile.
-const COLLECT: f32 = 0.35;
+/// Seconds for a card to slide through the gap back into the shoe.
+const SLIDE_IN: f32 = 0.25;
+
+/// Seconds for all cards to slide to the discard pile, or to the gap of the shoe.
+const COLLECT: f32 = 0.45;
 
 /// How much higher a card is in the middle of turning over: half its width, so its edge never
 /// cuts into the table.
 const FLIP_LIFT: f32 = cards::WIDTH / 2.0;
+
+/// How much higher cards fly when they leave the table: a bit more than half their length. The
+/// sideways card of a double also tips over its short side.
+const COLLECT_LIFT: f32 = cards::LENGTH / 2.0 + 0.006;
 
 /// Where a card lies.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,6 +49,8 @@ pub enum Place {
     Player { hand: usize, index: usize },
     /// On its way to the discard pile; it disappears once it is there.
     Discard,
+    /// On its way back into the shoe; it disappears once it is there.
+    Shoe,
 }
 
 /// One card on the table.
@@ -79,6 +91,10 @@ pub struct TableCards {
     waiting: VecDeque<Step>,
     /// How many cards were dealt so far.
     dealt: usize,
+    /// How many cards the shoe and the holder show. A card counts there while it isn't here.
+    pub stock: Stock,
+    /// The cards that are being shuffled, or on their way from the holder back into the shoe.
+    pub shuffling: Option<Shuffling>,
 }
 
 impl TableCards {
@@ -89,6 +105,8 @@ impl TableCards {
             hands: 1,
             waiting: VecDeque::new(),
             dealt: 0,
+            stock: Stock::default(),
+            shuffling: None,
         }
     }
 
@@ -139,12 +157,74 @@ impl TableCards {
     /// All cards slide together to the discard pile, turning face down on the way. The next
     /// round starts with one hand again.
     pub fn collect(&mut self) {
-        let target = self.pose(Place::Discard, false, false);
-        for card in &mut self.cards {
+        for (index, card) in self.cards.iter_mut().enumerate() {
+            // Each one lies on the one before, and the first one on the pile.
+            let target = dealing_shoe::on_top_of(self.stock.used + index + 1).turned(face_down());
+            let way = dealing_shoe::way_into_the_holder(card.mover.end(), target);
             card.place = Place::Discard;
-            card.mover.push(Move::to(target, COLLECT).lifted(FLIP_LIFT));
+            card.mover
+                .push(Move::to(target, COLLECT).through(way).lifted(COLLECT_LIFT));
         }
         self.hands = 1;
+    }
+
+    /// All cards slide together back into the shoe, turning face down on the way, and the used ones
+    /// from the holder, too. `shoe` is the new one. After a new game and for the decoration of the
+    /// menu, because no card is used then.
+    pub fn back_into_the_shoe(&mut self, shoe: &Shoe) {
+        let mut way: Vec<Pose> = dealing_shoe::way_back()
+            .into_iter()
+            .map(|pose| pose.turned(face_down()))
+            .collect();
+        let first = way.pop().expect("the way has several poses");
+        for card in &mut self.cards {
+            card.place = Place::Shoe;
+            card.mover.push(Move::to(way[0], COLLECT).lifted(COLLECT_LIFT));
+            card.mover.push(Move::to(first, SLIDE_IN).through(way.clone()));
+        }
+        self.hands = 1;
+        if self.stock.used > 0 {
+            let left = self.stock.left + self.cards.len();
+            self.shuffling = Some(Shuffling::back(self.stock, left, shoe.cut()));
+        }
+        self.count(shoe);
+    }
+
+    /// Shuffles the used cards and the rest from the shoe, the way the player sees it. `shoe` is
+    /// already shuffled.
+    pub fn shuffle(&mut self, shoe: &Shoe) {
+        self.shuffling = Some(Shuffling::new(self.stock, shoe.cut()));
+        self.count(shoe);
+    }
+
+    /// Takes over the numbers of the rules. They count a card as soon as it leaves the table, but
+    /// here it only counts once it has arrived.
+    pub fn count(&mut self, shoe: &Shoe) {
+        let coming = |to: Place| self.cards.iter().filter(|card| card.place == to).count();
+        let shuffled = self.shuffling.as_ref().map_or(0, Shuffling::cards);
+        self.stock = Stock {
+            left: shoe
+                .cards_left()
+                .saturating_sub(coming(Place::Shoe) + shuffled),
+            cut: shoe.cut(),
+            used: shoe.discarded().saturating_sub(coming(Place::Discard)),
+        };
+    }
+
+    /// Cards that have arrived in the shoe or in the holder disappear and count there from now on.
+    fn put_away(&mut self) {
+        let stock = &mut self.stock;
+        self.cards.retain(|card| {
+            if card.mover.is_moving() {
+                return true;
+            }
+            match card.place {
+                Place::Shoe => stock.left += 1,
+                Place::Discard => stock.used += 1,
+                Place::Dealer(_) | Place::Player { .. } => return true,
+            }
+            false
+        });
     }
 
     /// A finished Blackjack for the main menu; it has nothing to do with the player's game.
@@ -158,14 +238,27 @@ impl TableCards {
         }
     }
 
-    /// True while cards lie on the table, not counting those on their way to the pile.
+    /// True while cards lie on the table, not counting those on their way to the pile or the shoe.
     pub fn lie_on_table(&self) -> bool {
-        self.cards.iter().any(|card| card.place != Place::Discard)
+        let leaves = |place| matches!(place, Place::Discard | Place::Shoe);
+        self.cards.iter().any(|card| !leaves(card.place))
     }
 
     /// True while a card moves or waits for its turn.
     pub fn is_moving(&self) -> bool {
-        !self.waiting.is_empty() || self.cards.iter().any(|card| card.mover.is_moving())
+        !self.waiting.is_empty() || self.is_under_way()
+    }
+
+    /// True while a card moves.
+    fn is_under_way(&self) -> bool {
+        self.shuffling.is_some() || self.cards.iter().any(|card| card.mover.is_moving())
+    }
+
+    /// The shuffled cards are in the shoe and count there from now on.
+    fn end_shuffling(&mut self) {
+        if let Some(shuffling) = self.shuffling.take() {
+            self.stock.left += shuffling.cards();
+        }
     }
 
     /// Lets time pass. The next step starts once every card lies still.
@@ -173,16 +266,22 @@ impl TableCards {
         for card in &mut self.cards {
             card.mover.update(seconds);
         }
-        while !self.cards.iter().any(|card| card.mover.is_moving())
+        if let Some(shuffling) = &mut self.shuffling
+            && !shuffling.update(seconds)
+        {
+            self.end_shuffling();
+        }
+        while !self.is_under_way()
             && let Some(step) = self.waiting.pop_front()
         {
             self.start(step);
         }
-        self.remove_collected();
+        self.put_away();
     }
 
     /// Every card goes straight to where it is going, the waiting ones too.
     pub fn finish(&mut self) {
+        self.end_shuffling();
         loop {
             for card in &mut self.cards {
                 card.mover.finish();
@@ -192,7 +291,7 @@ impl TableCards {
                 None => break,
             }
         }
-        self.remove_collected();
+        self.put_away();
     }
 
     /// The objects of all cards, where they are right now.
@@ -215,16 +314,19 @@ impl TableCards {
                 face_up,
                 sideways,
             } => {
-                // The card starts inside the shoe, so it seems to slide out from under it.
-                let start = Pose::at(layout::shoe_start()).turned(face_down());
+                let start = dealing_shoe::first_card().turned(face_down());
                 let mut mover = Mover::new(start);
+                let up = self.pose(place, sideways, true);
+                let way = dealing_shoe::way_out(up)
+                    .into_iter()
+                    .map(|pose| pose.turned(face_down()));
                 let landed = self.pose(place, sideways, false);
-                mover.push(Move::to(landed, SLIDE).lifted(layout::SLIDE_LIFT));
+                mover.push(Move::to(landed, SLIDE).through(way.collect()));
                 if face_up {
-                    let up = self.pose(place, sideways, true);
                     mover.push(Move::to(up, FLIP).lifted(FLIP_LIFT));
                 }
                 self.dealt += 1;
+                self.stock.left = self.stock.left.saturating_sub(1);
                 self.cards.push(TableCard {
                     card,
                     number: self.dealt,
@@ -245,18 +347,14 @@ impl TableCards {
         }
     }
 
-    /// Cards that have reached the discard pile disappear; the pile shows a back already.
-    fn remove_collected(&mut self) {
-        self.cards
-            .retain(|card| card.place != Place::Discard || card.mover.is_moving());
-    }
-
     /// How a card lies at `place`: face up or face down, along its hand or across it.
     fn pose(&self, place: Place, sideways: bool, face_up: bool) -> Pose {
         let position = match place {
             Place::Dealer(index) => layout::dealer_card(index),
             Place::Player { hand, index } => layout::player_card(self.hands, hand, index),
-            Place::Discard => layout::discard_top(),
+            // These two have ways of their own, see `dealing_shoe`.
+            Place::Discard => layout::DISCARD_PILE,
+            Place::Shoe => layout::SHOE,
         };
         let mut pose = Pose::at(position);
         if sideways {
@@ -277,6 +375,7 @@ fn face_down() -> Quat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use loadoutlab_engine::glam::Vec3;
 
     #[test]
     fn the_same_card_twice_is_two_things() {
@@ -299,5 +398,113 @@ mod tests {
         table.deal(card, Place::Dealer(0), true, false);
         table.finish();
         assert_eq!(numbers(&table), [3]);
+    }
+
+    #[test]
+    fn cards_that_leave_never_touch_the_table_or_the_glass() {
+        let place = |number: usize| match number {
+            0..5 => Place::Dealer(number),
+            _ => Place::Player {
+                hand: (number - 5) / 4,
+                index: (number - 5) % 4,
+            },
+        };
+        let card = Card {
+            rank: Rank::Two,
+            suit: Suit::Clubs,
+        };
+        for (used, into_the_shoe) in [(0, true), (0, false), (100, false), (250, false)] {
+            let mut table = TableCards::new();
+            table.hands = 4;
+            table.stock.used = used;
+            for place in (0..21).map(place) {
+                // The third card can be the one of a double.
+                let sideways = matches!(place, Place::Player { index: 2, .. });
+                table.deal(card, place, true, sideways);
+            }
+            table.finish();
+            if into_the_shoe {
+                table.back_into_the_shoe(&Shoe::new());
+            } else {
+                table.collect();
+            }
+            while table.is_moving() {
+                table.update(0.01);
+                for card in &table.cards {
+                    let pose = card.mover.pose();
+                    for number in 0..25 {
+                        let part = Vec3::new((number % 5) as f32, 0.0, (number / 5) as f32) / 4.0;
+                        let size = Vec3::new(cards::WIDTH, 0.0, cards::LENGTH);
+                        let corner = (part - Vec3::splat(0.5)).with_y(0.0) * size;
+                        let point = pose.position + pose.rotation * corner;
+                        assert!(point.y > 0.0, "{point} is below the table");
+                        assert!(!dealing_shoe::hits_the_holder(point), "{point}, {used}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shuffled_cards_count_once_they_are_in_the_shoe() {
+        let shoe = Shoe::new();
+        let mut table = TableCards::new();
+        table.stock = Stock {
+            left: 81,
+            cut: 90,
+            used: 231,
+        };
+        table.shuffle(&shoe);
+        assert_eq!((table.stock.left, table.stock.used), (0, 0));
+        // The next card has to wait for it.
+        table.deal_decoration();
+        table.update(2.0);
+        assert!(table.is_moving() && table.cards.is_empty());
+        assert!(table.shuffling.is_some());
+        table.update(3.0);
+        assert!(table.shuffling.is_none());
+        assert_eq!((table.stock.left, table.stock.used), (311, 0));
+        assert_eq!(table.stock.cut, shoe.cut());
+        // Skipping it ends in the same place.
+        table.finish();
+        table.shuffle(&shoe);
+        table.finish();
+        assert!(!table.is_moving());
+        assert_eq!(table.stock.left, 312);
+    }
+
+    #[test]
+    fn a_card_counts_where_it_is() {
+        let shoe = Shoe::new();
+        let mut table = TableCards::new();
+        table.count(&shoe);
+        assert_eq!((table.stock.left, table.stock.used), (312, 0));
+        table.deal_decoration();
+        // The second card waits in the shoe until the first one lies on the table.
+        table.update(0.0);
+        assert_eq!(table.stock.left, 311);
+        table.finish();
+        assert_eq!(table.stock.left, 310);
+        // On its way a card is in none of the two.
+        table.collect();
+        table.update(COLLECT / 2.0);
+        assert!(!table.lie_on_table());
+        assert_eq!((table.stock.left, table.stock.used), (310, 0));
+        table.finish();
+        assert_eq!((table.stock.left, table.stock.used), (310, 2));
+        // The rules have all cards in the shoe again, and it shows them once the last one is in.
+        table.deal_decoration();
+        table.finish();
+        table.back_into_the_shoe(&shoe);
+        assert_eq!((table.stock.left, table.stock.used), (308, 0));
+        table.update(COLLECT + SLIDE_IN / 2.0);
+        assert!(table.is_moving());
+        table.update(SLIDE_IN);
+        // The two from the holder need a bit longer.
+        assert!(table.is_moving() && table.cards.is_empty());
+        assert_eq!(table.stock.left, 310);
+        table.update(0.5);
+        assert!(!table.is_moving());
+        assert_eq!((table.stock.left, table.stock.cut), (312, shoe.cut()));
     }
 }

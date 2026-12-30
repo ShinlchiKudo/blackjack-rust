@@ -181,7 +181,7 @@ impl Playback {
     }
 
     /// The table as the main menu shows it, with a Blackjack as decoration. The first `update`
-    /// at the table collects it like the cards of a finished round.
+    /// at the table puts it back into the shoe.
     pub fn for_menu(rules: &Blackjack) -> Playback {
         let mut playback = Playback::new(rules);
         playback.table_cards.deal_decoration();
@@ -202,7 +202,8 @@ impl Playback {
         self.gold = old.gold;
         self.purple = old.purple;
         self.table_cards = old.table_cards;
-        self.table_cards.collect();
+        // The save knows no shoe, so all cards are in it again.
+        self.table_cards.back_into_the_shoe(rules.shoe());
         self.table_cards.deal_decoration();
     }
 
@@ -381,6 +382,13 @@ impl Playback {
         self.shown.messages = vec![message];
     }
 
+    /// The settled chips are gone, and the two special ones lie ready again.
+    fn clear_chips(&mut self) {
+        self.settled.clear();
+        self.gold.refill();
+        self.purple.refill();
+    }
+
     /// Everything is shown: takes over exactly what the rules say now. That also clears the
     /// table for the next round, which has no event of its own.
     fn catch_up(&mut self, rules: &Blackjack) {
@@ -389,11 +397,15 @@ impl Playback {
             && rules.dealer().cards().is_empty()
             && self.table_cards.lie_on_table()
         {
-            self.table_cards.collect();
-            self.settled.clear();
-            self.gold.refill();
-            self.purple.refill();
+            // No card is used yet: this is a new game, or the decoration of the main menu.
+            if rules.shoe().discarded() == 0 {
+                self.table_cards.back_into_the_shoe(rules.shoe());
+            } else {
+                self.table_cards.collect();
+            }
+            self.clear_chips();
         }
+        self.table_cards.count(rules.shoe());
         let shown = &mut self.shown;
         shown.table = rules.table();
         shown.chips = rules.chips();
@@ -463,6 +475,13 @@ impl Playback {
                 let index = dealer.cards().len() - 1;
                 cards.deal(dealer.cards()[index], Place::Dealer(index), true, false);
             }
+            // The rules have shuffled already. Here the cards of the round go to the used ones first.
+            Event::Reshuffled => {
+                cards.collect();
+                self.shown.dealer = Hand::new();
+                self.shown.hands.clear();
+                self.clear_chips();
+            }
             _ => {}
         }
     }
@@ -526,7 +545,10 @@ impl Playback {
     fn show(&mut self, event: Event, rules: &Blackjack, texts: &Texts) {
         let shown = &mut self.shown;
         match event {
-            Event::Reshuffled => self.say(texts.get("reshuffled")),
+            Event::Reshuffled => {
+                self.table_cards.shuffle(rules.shoe());
+                self.say(texts.get("reshuffled"));
+            }
             Event::BetPlaced {
                 bet,
                 chips_left,
@@ -756,6 +778,59 @@ mod tests {
             playback.update(0.02, &rules, &texts);
         }
         assert!(!playback.is_running() && !playback.table_cards.lie_on_table());
+        // It came out of the shoe and is in it again, so the holder stays empty.
+        let stock = playback.table_cards.stock;
+        assert_eq!((stock.left, stock.used), (312, 0));
+    }
+
+    #[test]
+    fn the_shoe_and_the_holder_show_what_the_rules_count() {
+        let texts = english();
+        let mut rules = Blackjack::new("Flo", Stats::default());
+        let mut playback = Playback::new(&rules);
+        let mut shuffled = false;
+        // The smallest bets, no matter how they end, until the cut card has been reached once.
+        for turn in 0..2000 {
+            let action = match rules.phase() {
+                Phase::Betting if rules.is_last_chance() => Action::AllIn,
+                Phase::Betting => Action::Bet(1),
+                Phase::Insurance { .. } => Action::Insurance(false),
+                Phase::PlayerTurn { .. } => Action::Stand,
+                Phase::RoundOver => Action::NextRound,
+                Phase::MoveDownOffer { .. } => Action::MoveDown(true),
+                Phase::GameOver => Action::NewGame,
+            };
+            let used = playback.table_cards.stock.used;
+            let events = rules.apply(action).expect("a step that is allowed");
+            let shuffles = events.contains(&Event::Reshuffled);
+            playback.play(events);
+            if shuffles {
+                // First the cards of the round go to the used ones, only then all are in the shoe.
+                playback.update(0.02, &rules, &texts);
+                assert!(playback.table_cards.is_moving() && !playback.table_cards.lie_on_table());
+                assert_eq!(playback.table_cards.stock.used, used);
+                // The totals of the round are gone, and the message comes with the shuffling.
+                assert!(playback.shown.hands.is_empty() && playback.shown.messages.is_empty());
+                playback.update(0.5, &rules, &texts);
+                assert!(playback.table_cards.shuffling.is_some());
+                assert_eq!(playback.shown.messages, [texts.get("reshuffled")]);
+            }
+            // Every other time the player watches it, otherwise a click shows the end at once.
+            while turn % 2 == 0 && playback.is_running() {
+                playback.update(0.02, &rules, &texts);
+            }
+            playback.finish(&rules, &texts);
+            let (stock, shoe) = (playback.table_cards.stock, rules.shoe());
+            assert_eq!(
+                (stock.left, stock.cut, stock.used),
+                (shoe.cards_left(), shoe.cut(), shoe.discarded())
+            );
+            shuffled |= shuffles;
+            if shuffled {
+                break;
+            }
+        }
+        assert!(shuffled);
     }
 
     #[test]
