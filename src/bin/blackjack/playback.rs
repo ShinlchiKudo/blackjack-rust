@@ -21,6 +21,7 @@ use crate::chips::FLIGHT;
 use crate::chips::settling::{REST, SettledChip, settle, take_away};
 use crate::chips::special::SpecialChip;
 use crate::chips::stakes::{ADD, Stakes};
+use crate::shuffling::Shuffling;
 use crate::table_cards::{Place, TableCards};
 use crate::texts::Texts;
 
@@ -249,6 +250,16 @@ impl Playback {
             || self.settled.iter().any(|chip| chip.mover.is_moving())
             || self.gold.is_moving()
             || self.purple.is_moving()
+    }
+
+    /// True from the end of the last round until the shuffling has been seen for a moment. The next
+    /// round starts by itself, so a click that was meant to start it comes too late, and it would
+    /// skip all of the shuffling.
+    pub fn shuffling_begins(&self) -> bool {
+        let mut events = self.waiting.iter().chain(&self.moving);
+        let shuffling = self.table_cards.shuffling.as_ref();
+        events.any(|event| matches!(event, Event::Reshuffled))
+            || shuffling.is_some_and(Shuffling::begins)
     }
 
     /// The whole bet of this round while at least one of its chips still lies there.
@@ -813,6 +824,9 @@ mod tests {
                 assert!(playback.shown.hands.is_empty() && playback.shown.messages.is_empty());
                 playback.update(0.5, &rules, &texts);
                 assert!(playback.table_cards.shuffling.is_some());
+                assert!(playback.shuffling_begins());
+                playback.update(1.0, &rules, &texts);
+                assert!(!playback.shuffling_begins());
                 assert_eq!(playback.shown.messages, [texts.get("reshuffled")]);
             }
             // Every other time the player watches it, otherwise a click shows the end at once.

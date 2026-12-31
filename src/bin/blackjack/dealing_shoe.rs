@@ -39,8 +39,7 @@ const OUT: f32 = cards::WIDTH + 0.004;              // How far it slides until i
 const STEPS: usize = 12;                            // Ways are made of this many short straight pieces.
 const BEND: f32 = 0.06;                             // How far a curve goes straight ahead at first.
 const RISE: f32 = 0.10;                             // A pile this far above its place in the shoe is clear of the walls.
-const PACKETS: usize = 16;                          // So many packets differ, so a pile of them shows no pattern.
-const PACKET: usize = 2;                            // The number of the block that is as thick as a packet.
+const SINGLES: usize = 16;                          // So many single cards differ, so a pile of them shows no pattern.
 
 pub const HOLDER: Vec2 = Vec2::new(0.082, 0.102);   // The base of the holder.
 pub const HOLDER_HEIGHT: [f32; 2] = [0.038, 0.085]; // How high its walls are at the front and at the back,
@@ -374,7 +373,7 @@ pub struct DealingShoe {
     lying: [Object; BLOCKS],    // and for the holder.
     weight: Object,             // Pushes the cards in the shoe to the front.
     cut_card: Object,           // Shows when the cards will be shuffled.
-    packets: [Object; PACKETS], // The cards while they are shuffled,
+    singles: [Object; SINGLES], // The cards while they are shuffled,
     lying_cut_card: Object,     // and the cut card then.
 }
 
@@ -414,15 +413,11 @@ impl DealingShoe {
         let half = Vec2::X * (cards::LENGTH / 2.0 + CARD);
         let lying = upright(-half, half + Vec2::Y * CUT_CARD);
         let lying = part(&lying, cards::WIDTH, 0.0);
-        let packet = part(
-            &lying_cards(block_size(PACKET) as f32 * CARD),
-            cards::WIDTH,
-            0.0,
-        );
-        let packets = array::from_fn(|number| {
-            let start = number as f32 / PACKETS as f32;
+        let single = part(&lying_cards(CARD), cards::WIDTH, 0.0);
+        let singles = array::from_fn(|number| {
+            let start = number as f32 / SINGLES as f32;
             let image = |corner| Vec2::new(height(corner) / PAPER_TILE + start, 0.0);
-            shape(&packet, Vec3::ONE, image).object(engine, "packet", paper)
+            shape(&single, Vec3::ONE, image).object(engine, "card", paper)
         });
         DealingShoe {
             stands,
@@ -430,7 +425,7 @@ impl DealingShoe {
             lying: blocks(engine, paper, cards::WIDTH, lying_cards, height),
             weight: shape(&weight, WOOD_TINT, on_wood).object(engine, "weight", looks.wood),
             cut_card: shape(&cut_card, Vec3::ONE, plain).object(engine, "cut card", yellow),
-            packets,
+            singles,
             lying_cut_card: shape(&lying, Vec3::ONE, plain).object(engine, "cut card", yellow),
         }
     }
@@ -474,7 +469,7 @@ impl DealingShoe {
         objects
     }
 
-    /// The packets on their way, each one with a back on top, and the cut card.
+    /// The cards on their way and the cut card.
     fn shuffled(&self, cards: &Cards, shuffling: &Shuffling) -> Vec<Object> {
         // The highest ones come first. They hide the others, and what is hidden costs almost no time.
         let mut parts: Vec<(usize, Part)> = shuffling.parts().enumerate().collect();
@@ -482,22 +477,15 @@ impl DealingShoe {
         parts.sort_by(|(_, a), (_, b)| height(b).total_cmp(&height(a)));
 
         let mut objects = Vec::new();
-        for (number, packet) in parts {
-            let place = packet.pile.matrix();
-            let above =
-                |count: usize| place * Mat4::from_translation(Vec3::Y * CARD * count as f32);
-            let first = objects.len();
-            if packet.shows_back {
-                objects.push(cards.back(above(packet.cards + 1)));
-            }
-            if packet.cards == block_size(PACKET) {
-                objects.push(moved(self.packets[number * 7 % PACKETS], place));
-            } else {
-                objects.extend(stack(&self.lying, packet.cards, above));
-            }
-            for object in &mut objects[first..] {
-                object.thing = Some(("packet", number));
-            }
+        for (number, card) in parts {
+            let place = card.pile.matrix();
+            let above = place * Mat4::from_translation(Vec3::Y * CARD * 2.0);
+            let back = card.shows_back.then(|| cards.back(above));
+            let single = moved(self.singles[number * 7 % SINGLES], place);
+            objects.extend(back.into_iter().chain([single]).map(|object| Object {
+                thing: Some(("shuffled card", number)),
+                ..object
+            }));
         }
         if let Some(place) = shuffling.cut_card() {
             let mut cut_card = moved(self.lying_cut_card, place.matrix());

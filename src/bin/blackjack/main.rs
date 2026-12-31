@@ -595,8 +595,12 @@ impl BlackjackGame {
             || matches!(self.screen, Screen::Table) && self.playback.is_running()
     }
 
-    /// Everything that moves is where it is going at once.
+    /// Everything that moves is where it is going at once, but the shuffling can't be skipped right
+    /// when it begins.
     fn skip(&mut self) {
+        if self.playback.shuffling_begins() {
+            return;
+        }
         self.camera.finish();
         if self.is_outside() {
             self.playback.finish_in_menu();

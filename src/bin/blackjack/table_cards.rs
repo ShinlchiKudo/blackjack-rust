@@ -461,7 +461,7 @@ mod tests {
         table.update(2.0);
         assert!(table.is_moving() && table.cards.is_empty());
         assert!(table.shuffling.is_some());
-        table.update(3.0);
+        table.update(5.0);
         assert!(table.shuffling.is_none());
         assert_eq!((table.stock.left, table.stock.used), (311, 0));
         assert_eq!(table.stock.cut, shoe.cut());

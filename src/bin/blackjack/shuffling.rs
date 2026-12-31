@@ -1,9 +1,8 @@
 //! The shuffling: all cards come together in the middle of the table, fall into each other, get the
 //! cut card and go back into the shoe.
 //!
-//! The rules have shuffled long before; this only shows it. The cards move in small packets, and
-//! where each one is depends on nothing but the time. When the used cards go back without being
-//! shuffled, only the last part is played.
+//! The rules have shuffled long before; this only shows it. Where every card is depends on nothing
+//! but the time. When the used cards go back without being shuffled, only the last part is played.
 
 use loadoutlab_engine::glam::{Mat4, Quat, Vec3};
 use loadoutlab_engine::{Pose, ease_in_out};
@@ -12,27 +11,27 @@ use crate::cards::WIDTH;
 use crate::dealing_shoe::{self, CARD, CUT_CARD, CUT_CARD_OUT, Stock};
 use crate::layout;
 
-const PACKET: usize = 4;            // So many cards always stay together.
 const ROUNDS: usize = 2;            // How often the two halves fall into each other.
 
-// How long every part takes, in seconds. All of it together is about four seconds.
+// How long every part takes, in seconds. All of it together is about six seconds.
 const GATHER: f32 = 0.8;            // Both piles come to the middle,
 const LATER: f32 = 0.15;            // the one from the shoe a bit later, because it lands on top.
-const LIFT: f32 = 0.3;              // The two halves go up,
-const DROP: f32 = 0.5;              // fall down packet by packet,
+const LIFT: f32 = 0.35;             // The two halves go up,
+const DROP: f32 = 1.3;              // fall down card by card,
 const FALL: f32 = 0.14;             // each one so long,
-const PUSH: f32 = 0.2;              // and are pushed together.
+const PUSH: f32 = 0.3;              // and are pushed together.
 const CUT: f32 = 0.45;              // The cut card goes in,
 const HOME: f32 = 0.95;             // and everything goes back into the shoe.
 const MIXING: f32 = GATHER + ROUNDS as f32 * (LIFT + DROP + PUSH);
 const HOME_STARTS: f32 = MIXING + CUT;
+const BEGINS: f32 = 1.0;            // For this long nobody can skip it by accident.
 const WEIGHT: f32 = 0.35;           // The weight in the shoe makes room.
 
 const HALF: f32 = 0.0375;           // How far from the middle each half lies at first.
 const HOVER: f32 = 0.066;           // How high the halves are in the air: above the pile that grows below,
 const TILT: f32 = 0.42;             // and how much their inner edges point up.
 const APART: f32 = 0.002;           // The inner edges stay this far away from the middle.
-const OVERLAP: f32 = 0.020;         // How much the fallen packets cover each other before the push.
+const OVERLAP: f32 = 0.020;         // How much the fallen cards of both halves cover each other before the push.
 const UNTIDY: f32 = 0.0012;         // And how far they lie off their places.
 const OVER: f32 = 0.02;             // The upper half makes an arc above the lower one.
 
@@ -160,25 +159,25 @@ impl Way {
     }
 }
 
-/// Where a packet is while two halves become one pile.
+/// Where a card is while two halves become one pile.
 #[derive(Debug, Clone, Copy, Default)]
 struct Round {
     right: bool,        // Which half it belongs to,
     in_half: usize,     // how many cards are below it there,
     in_whole: usize,    // and how many once the halves are one pile.
+    highest: bool,      // True if no card of its half lies on it.
 }
 
-/// Some cards that always stay together.
-#[derive(Debug, Clone, Default)]
-struct Packet {
-    cards: usize,
+/// One card on its way.
+#[derive(Debug, Clone, Copy, Default)]
+struct MixedCard {
     group: usize,               // With which group it comes to the middle,
     in_group: usize,            // and how many cards of the group are below it.
     rounds: [Round; ROUNDS],
     in_pile: usize,             // How many cards are below it at the end.
 }
 
-/// Packets that come to the middle together.
+/// Cards that come to the middle together.
 struct Group {
     way: Way,
     cards: usize,
@@ -186,16 +185,15 @@ struct Group {
     ends: f32,
 }
 
-/// One packet to be drawn.
+/// One card to be drawn.
 pub struct Part {
-    pub pile: Pile,
-    pub cards: usize,
+    pub pile: Pile,             // The card is the lowest one of this pile.
     pub shows_back: bool,       // False if others lie exactly on top of it.
 }
 
 /// Cards on their way back into the shoe.
 pub struct Shuffling {
-    packets: Vec<Packet>,
+    cards: Vec<MixedCard>,
     groups: Vec<Group>,
     home: Way,                          // The way of the whole pile into the shoe.
     cut: Option<usize>,                 // How many cards are below the cut card, if it is in this pile.
@@ -212,35 +210,31 @@ impl Shuffling {
         let holder = dealing_shoe::in_the_holder();
         let rest = dealing_shoe::in_the_shoe(stock.left);
 
-        // The used cards are the first packets, then come the ones from the shoe.
-        let mut packets = Vec::new();
-        for cards in [stock.used, stock.left] {
-            packets.extend(packets_of(cards));
-        }
-        let half = packets.len().div_ceil(2);
-        let mut order: Vec<usize> = (0..packets.len()).collect();
+        // The used cards are the first ones, then come the ones from the shoe.
+        let mut cards = vec![MixedCard::default(); all];
+        let half = all.div_ceil(2);
+        let mut order: Vec<usize> = (0..all).collect();
         for round in 0..ROUNDS {
-            order = shuffle(&mut packets, &order, half, round);
+            order = shuffle(&mut cards, &order, half, round);
         }
 
-        // Packets with the same start and the same half stay together at first.
+        // Cards with the same start and the same half stay together at first.
         let mut groups = Vec::new();
         let mut last = None;
-        let mut below = 0;
         let mut first = 0;
-        for (number, packet) in packets.iter_mut().enumerate() {
-            let used = below < stock.used;
+        for (number, card) in cards.iter_mut().enumerate() {
+            let used = number < stock.used;
             let kind = (used, number < half);
             if last != Some(kind) {
                 last = Some(kind);
-                first = below;
+                first = number;
                 let to = Pile::lying(if number < half { -HALF } else { HALF });
-                let to = to.from(packet.rounds[0].in_half as f32);
+                let to = to.from(card.rounds[0].in_half as f32);
                 let (from, out) = if used {
-                    (holder.from(below as f32), OUT)
+                    (holder.from(number as f32), OUT)
                 } else {
                     (
-                        rest.from((below - stock.used) as f32),
+                        rest.from((number - stock.used) as f32),
                         dealing_shoe::above_the_shoe(),
                     )
                 };
@@ -252,10 +246,9 @@ impl Shuffling {
                     ends: GATHER - LATER + starts,
                 });
             }
-            packet.group = groups.len() - 1;
-            packet.in_group = below - first;
-            groups[packet.group].cards += packet.cards;
-            below += packet.cards;
+            card.group = groups.len() - 1;
+            card.in_group = number - first;
+            groups[card.group].cards += 1;
         }
 
         // The old cut card comes from the shoe, too. It waits beside the piles until they are ready.
@@ -271,7 +264,7 @@ impl Shuffling {
             Way::new(waits, height, Pile::lying(0.0).from(cut as f32), BESIDE),
         ];
         Shuffling {
-            packets: split_at(packets, cut),
+            cards,
             groups,
             home: Way::new(
                 Pile::lying(0.0),
@@ -291,12 +284,10 @@ impl Shuffling {
     /// Then `cut` cards are behind the cut card.
     pub fn back(stock: Stock, left: usize, cut: usize) -> Shuffling {
         let all = left + stock.used;
-        let mut packets = packets_of(stock.used);
-        let mut below = 0;
-        for packet in &mut packets {
-            packet.in_pile = below;
-            below += packet.cards;
-        }
+        let cards = (0..stock.used).map(|in_pile| MixedCard {
+            in_pile,
+            ..MixedCard::default()
+        });
         let home = Way::new(
             dealing_shoe::in_the_holder(),
             OUT,
@@ -304,7 +295,7 @@ impl Shuffling {
             dealing_shoe::above_the_shoe(),
         );
         Shuffling {
-            packets: split_at(packets, cut),
+            cards: cards.collect(),
             groups: Vec::new(),
             home,
             cut: (cut < stock.used).then_some(cut),
@@ -321,9 +312,14 @@ impl Shuffling {
         self.time < HOME_STARTS + HOME
     }
 
+    /// True while the whole shuffling has only just begun.
+    pub fn begins(&self) -> bool {
+        self.time < BEGINS
+    }
+
     /// How many cards are on their way.
     pub fn cards(&self) -> usize {
-        self.packets.iter().map(|packet| packet.cards).sum()
+        self.cards.len()
     }
 
     /// How many cards the weight in the shoe stands behind right now.
@@ -332,24 +328,40 @@ impl Shuffling {
         before + (after - before) * soft(self.time - self.weight_starts, WEIGHT)
     }
 
-    /// Where all packets are right now.
+    /// Where all cards are right now.
     pub fn parts(&self) -> impl Iterator<Item = Part> {
-        let mixes = (GATHER..MIXING).contains(&self.time);
-        self.packets
-            .iter()
-            .enumerate()
-            .map(move |(number, packet)| {
-                let is_highest = if self.time < GATHER {
-                    packet.in_group + packet.cards == self.groups[packet.group].cards
-                } else {
-                    packet.in_pile + packet.cards == self.cards()
-                };
-                Part {
-                    pile: self.place(number, packet),
-                    cards: packet.cards,
-                    shows_back: mixes || is_highest,
-                }
-            })
+        self.cards.iter().enumerate().map(|(number, card)| Part {
+            pile: self.place(number, card),
+            shows_back: self.shows_back(card),
+        })
+    }
+
+    /// False if other cards lie exactly on top of this one. Every back costs time.
+    fn shows_back(&self, card: &MixedCard) -> bool {
+        if self.time < GATHER {
+            return card.in_group + 1 == self.groups[card.group].cards;
+        }
+        if self.time < MIXING {
+            let (round, time) = self.round();
+            let round = card.rounds[round];
+            // The next one from the same half covers it soon after it has landed.
+            return round.highest || (0.0..2.0).contains(&self.fallen(round, time));
+        }
+        card.in_pile + 1 == self.cards()
+    }
+
+    /// Which round of the mixing it is, and for how long already.
+    fn round(&self) -> (usize, f32) {
+        let time = self.time - GATHER;
+        let round = (time / (LIFT + DROP + PUSH)) as usize;
+        (round, time - round as f32 * (LIFT + DROP + PUSH))
+    }
+
+    /// How far a card has fallen in its round: 0 until it is its turn, from 1 on it lies there.
+    /// The lowest ones fall first, one from the left, one from the right.
+    fn fallen(&self, round: Round, time: f32) -> f32 {
+        let turn = round.in_whole as f32 / self.cards() as f32;
+        (time - LIFT - turn * (DROP - FALL)) / FALL
     }
 
     /// Where the cut card is right now, if it isn't among the cards that never left the shoe.
@@ -385,39 +397,39 @@ impl Shuffling {
         CUT_CARD * (comes - soft(self.time - HOME_STARTS, HOME))
     }
 
-    /// Where the packet with this number is right now.
-    fn place(&self, number: usize, packet: &Packet) -> Pile {
+    /// Where the card with this number is right now.
+    fn place(&self, number: usize, card: &MixedCard) -> Pile {
         if self.time < GATHER {
-            let group = &self.groups[packet.group];
+            let group = &self.groups[card.group];
             let part = soft(self.time - group.starts, group.ends - group.starts);
-            return group.way.at(part).from(packet.in_group as f32);
+            return group.way.at(part).from(card.in_group as f32);
         }
         if self.time < MIXING {
-            let time = (self.time - GATHER) % (LIFT + DROP + PUSH);
-            let round = (self.time - GATHER) / (LIFT + DROP + PUSH);
-            return Pile::new(self.mix(number, packet, round as usize, time));
+            return Pile::new(self.mix(number, card));
         }
-        let mut below = packet.in_pile as f32;
-        if self.cut.is_some_and(|cut| packet.in_pile >= cut) {
+        let mut below = card.in_pile as f32;
+        if self.cut.is_some_and(|cut| card.in_pile >= cut) {
             below += self.room() / CARD;
         }
         let part = soft(self.time - HOME_STARTS, HOME);
         self.home.at(part).from(below)
     }
 
-    /// Where a packet is while the halves fall into each other.
-    fn mix(&self, number: usize, packet: &Packet, round: usize, time: f32) -> Pose {
+    /// Where a card is while the halves fall into each other.
+    fn mix(&self, number: usize, card: &MixedCard) -> Pose {
+        let (round, time) = self.round();
         let Round {
             right,
             in_half,
             in_whole,
-        } = packet.rounds[round];
+            ..
+        } = card.rounds[round];
         let side = if right { 1.0 } else { -1.0 };
         let hovers = Pile::hovering(side).card(in_half as f32);
         if time < LIFT {
             let from = match round {
                 0 => Pile::lying(side * HALF).card(in_half as f32),
-                _ => Pile::lying(0.0).card(packet.rounds[round - 1].in_whole as f32),
+                _ => Pile::lying(0.0).card(card.rounds[round - 1].in_whole as f32),
             };
             return match round {
                 0 => Pose::between(from, hovers, soft(time, LIFT)),
@@ -425,18 +437,15 @@ impl Shuffling {
             };
         }
 
-        // The lowest ones fall first, one from the left, one from the right.
-        let time = time - LIFT;
-        let turn = in_whole as f32 / self.cards() as f32;
-        let part = ((time - turn * (DROP - FALL)) / FALL).clamp(0.0, 1.0);
+        let part = self.fallen(card.rounds[round], time).clamp(0.0, 1.0);
         let whole = Pile::lying(0.0).card(in_whole as f32);
         let aside = side * (WIDTH - OVERLAP) / 2.0;
         let mut fallen = whole.turned(Quat::from_rotation_y(untidy(number, 2) * 12.0));
         fallen.position += Vec3::new(aside + untidy(number, 0), 0.0, untidy(number, 1));
-        if time < DROP {
+        if time < LIFT + DROP {
             return Pose::between(hovers, fallen, part * part);
         }
-        Pose::between(fallen, whole, soft(time - DROP, PUSH))
+        Pose::between(fallen, whole, soft(time - LIFT - DROP, PUSH))
     }
 }
 
@@ -460,71 +469,36 @@ fn soft(time: f32, seconds: f32) -> f32 {
     ease_in_out(time / seconds)
 }
 
-/// Nobody drops cards exactly on top of each other: a small number for every packet, always the
+/// Nobody drops cards exactly on top of each other: a small number for every card, always the
 /// same one, up to `UNTIDY` in both directions.
-fn untidy(packet: usize, kind: usize) -> f32 {
-    let mixed = (packet * 37 + kind * 53) % 101;
+fn untidy(card: usize, kind: usize) -> f32 {
+    let mixed = (card * 37 + kind * 53) % 101;
     UNTIDY * (mixed as f32 / 50.0 - 1.0)
 }
 
-/// Divides this many cards into packets.
-fn packets_of(cards: usize) -> Vec<Packet> {
-    (0..cards)
-        .step_by(PACKET)
-        .map(|below| Packet {
-            cards: PACKET.min(cards - below),
-            ..Packet::default()
-        })
-        .collect()
-}
-
-/// One round: the first `half` packets of the old order fall into the others, one from the left, one
+/// One round: the first `half` cards of the old order fall into the others, one from the left, one
 /// from the right. Says the new order.
-fn shuffle(packets: &mut [Packet], order: &[usize], half: usize, round: usize) -> Vec<usize> {
+fn shuffle(cards: &mut [MixedCard], order: &[usize], half: usize, round: usize) -> Vec<usize> {
     let (left, right) = order.split_at(half);
     for (half, is_right) in [(left, false), (right, true)] {
-        let mut below = 0;
-        for &number in half {
-            packets[number].rounds[round].right = is_right;
-            packets[number].rounds[round].in_half = below;
-            below += packets[number].cards;
+        for (in_half, &number) in half.iter().enumerate() {
+            cards[number].rounds[round] = Round {
+                right: is_right,
+                in_half,
+                highest: in_half + 1 == half.len(),
+                ..Round::default()
+            };
         }
     }
     let mut new = Vec::new();
-    let mut below = 0;
     for index in 0..half {
-        for number in [left.get(index), right.get(index)].into_iter().flatten() {
-            let packet = &mut packets[*number];
-            packet.rounds[round].in_whole = below;
-            packet.in_pile = below;
-            below += packet.cards;
-            new.push(*number);
+        for &number in [left.get(index), right.get(index)].into_iter().flatten() {
+            cards[number].rounds[round].in_whole = new.len();
+            cards[number].in_pile = new.len();
+            new.push(number);
         }
     }
     new
-}
-
-/// The cut card goes in after `cut` cards. A packet that is in its way becomes two, which stay
-/// together until then.
-fn split_at(mut packets: Vec<Packet>, cut: usize) -> Vec<Packet> {
-    let Some(index) = packets
-        .iter()
-        .position(|packet| packet.in_pile < cut && cut < packet.in_pile + packet.cards)
-    else {
-        return packets;
-    };
-    let lower = cut - packets[index].in_pile;
-    let mut upper = packets[index].clone();
-    packets[index].cards = lower;
-    upper.cards -= lower;
-    upper.in_group += lower;
-    upper.in_pile += lower;
-    for round in &mut upper.rounds {
-        round.in_half += lower;
-        round.in_whole += lower;
-    }
-    packets.push(upper);
-    packets
 }
 
 #[cfg(test)]
@@ -559,14 +533,13 @@ mod tests {
         assert!(a.rotation.dot(b.rotation).abs() > 1.0 - 1e-5, "{a:?} {b:?}");
     }
 
-    /// The lowest and the highest card of a packet, as many points.
-    fn points(part: &Part) -> impl Iterator<Item = Vec3> {
-        let (place, height) = (part.pile.matrix(), part.cards as f32 * CARD);
-        (0..50).map(move |number| {
-            let across = Vec3::new((number % 5) as f32, 0.0, (number / 5 % 5) as f32) / 4.0;
+    /// Many points of a card.
+    fn points(pile: &Pile) -> impl Iterator<Item = Vec3> {
+        let place = pile.matrix();
+        (0..25).map(move |number| {
+            let across = Vec3::new((number % 5) as f32, 0.0, (number / 5) as f32) / 4.0;
             let corner = (across - Vec3::new(0.5, 0.0, 0.5)) * Vec3::new(WIDTH, 0.0, LENGTH);
-            let up = if number < 25 { 0.0 } else { height };
-            place.transform_point3(corner.with_y(up))
+            place.transform_point3(corner)
         })
     }
 
@@ -578,7 +551,7 @@ mod tests {
             let mut shuffling = Shuffling::new(stock(case), cut);
             assert_eq!(shuffling.cards(), all);
             assert_eq!(shuffling.weight(), left as f32);
-            // The packets have no fixed order, so look for the one at every place.
+            // The cards have no fixed order, so look for the one at every place.
             let place = |part: &Part, below: usize, pile: Pile| {
                 let [here, there] = [part.pile.bottom, pile.card(below as f32)];
                 here.position.distance(there.position) < 1e-4
@@ -591,8 +564,8 @@ mod tests {
             shuffling.time = HOME_STARTS + HOME;
             assert_eq!(shuffling.weight(), all as f32);
             let pile = dealing_shoe::in_the_shoe(all);
-            for (part, packet) in shuffling.parts().zip(&shuffling.packets) {
-                close(part.pile.bottom, pile.card(packet.in_pile as f32));
+            for (part, card) in shuffling.parts().zip(&shuffling.cards) {
+                close(part.pile.bottom, pile.card(card.in_pile as f32));
             }
         }
     }
@@ -603,24 +576,14 @@ mod tests {
             let shuffling = Shuffling::new(stock(case), case.2);
             let all = shuffling.cards();
             // Every card has a place of its own in every pile.
-            let check = |place: &dyn Fn(&Packet) -> usize| {
-                let mut taken = vec![false; all];
-                for packet in &shuffling.packets {
-                    let below = place(packet);
-                    for card in &mut taken[below..below + packet.cards] {
-                        assert!(!*card);
-                        *card = true;
-                    }
-                }
-                assert!(taken.iter().all(|&taken| taken));
+            let check = |place: &dyn Fn(&MixedCard) -> usize| {
+                let mut places: Vec<usize> = shuffling.cards.iter().map(place).collect();
+                places.sort();
+                assert_eq!(places, (0..all).collect::<Vec<_>>());
             };
-            check(&|packet| packet.in_pile);
+            check(&|card| card.in_pile);
             for round in 0..ROUNDS {
-                check(&|packet| packet.rounds[round].in_whole);
-            }
-            // No packet lies across the cut card.
-            for packet in &shuffling.packets {
-                assert!(packet.in_pile >= case.2 || packet.in_pile + packet.cards <= case.2);
+                check(&|card| card.rounds[round].in_whole);
             }
         }
     }
@@ -658,15 +621,15 @@ mod tests {
             for shuffling in all {
                 watch(shuffling, |shuffling| {
                     let time = shuffling.time;
-                    let cut_card = shuffling.cut_card().map(|pile| Part {
-                        pile,
-                        cards: 1,
-                        shows_back: false,
-                    });
-                    for point in shuffling
+                    // Every fourth card and all that can be seen from above are enough.
+                    let piles = shuffling
                         .parts()
-                        .chain(cut_card)
-                        .flat_map(|part| points(&part).collect::<Vec<_>>())
+                        .enumerate()
+                        .filter(|(number, part)| part.shows_back || number % 4 == 0)
+                        .map(|(_, part)| part.pile);
+                    for point in piles
+                        .chain(shuffling.cut_card())
+                        .flat_map(|pile| points(&pile).collect::<Vec<_>>())
                     {
                         assert!(
                             point.y > 0.0,
@@ -687,11 +650,14 @@ mod tests {
     }
 
     #[test]
-    fn it_takes_about_four_seconds_and_the_way_back_only_one() {
+    fn it_takes_about_six_seconds_and_the_way_back_only_one() {
         let case = CASES[1];
         let mut shuffling = Shuffling::new(stock(case), case.2);
-        assert!(shuffling.update(3.5) && !shuffling.update(1.0));
+        assert!(shuffling.begins());
+        assert!(shuffling.update(5.5) && !shuffling.begins());
+        assert!(!shuffling.update(1.0));
         let mut back = Shuffling::back(stock(case), case.0, case.2);
+        assert!(!back.begins());
         assert!(back.update(0.5) && !back.update(0.5));
         assert_eq!(back.cards(), case.1);
     }

@@ -180,7 +180,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 - Spades, hearts, diamonds and clubs have an engraved pattern on all cards.
 - The shoe is a transparent dealing shoe now, and the used cards lie in a transparent holder. Both show how many cards there really are, and a yellow cut card shows when the shoe will be shuffled.
 - Cards slide out of the shoe through the gap at its front.
-- When the cut card is reached, the cards are shuffled in the middle of the table before they go back into the shoe. Any key or a click skips it.
+- When the cut card is reached, the cards are shuffled in the middle of the table before they go back into the shoe, card by card. After the first second any key or a click skips it.
 
 ### v0.6.0-alpha
 
