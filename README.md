@@ -118,6 +118,7 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `table_cards.rs` | Every card on the table: where it lies and how it moves there (dealt, turned over, split, collected) |
 | `dealing_shoe.rs` | The transparent shoe and the holder for the used cards, with the real number of cards, and the ways through the gap |
 | `shuffling.rs` | The shuffling in the middle of the table, and the way of the used cards back into the shoe |
+| `chip_tray.rs` | The dealer's chip tray: the wood, the rows of chips, and the ways of the chips into it and out of it |
 | `hud.rs` | Which texts and buttons are on each screen, and where |
 | `hud/menu_view.rs` | How the main menu, the entry of the name and the menu at the table look |
 | `hud/credits_view.rs` | How the credits look |
@@ -151,7 +152,7 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 ## What's next
 
 - Check the lettering at small window sizes
-- The rest of the look: the dealer's chip tray, the room and the dealer
+- The rest of the look: the room and the dealer
 - Testing the finished downloads on Windows
 - More card games on the same engine, starting with Solitaire
 
@@ -181,6 +182,8 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 - The shoe is a transparent dealing shoe now, and the used cards lie in a transparent holder. Both show how many cards there really are, and a yellow cut card shows when the shoe will be shuffled.
 - Cards slide out of the shoe through the gap at its front.
 - When the cut card is reached, the cards are shuffled in the middle of the table before they go back into the shoe, card by card. After the first second any key or a click skips it.
+- The dealer has a wooden chip tray with a row for every color. Winnings come out of it, lost bets go into it, and the rows grow and shrink with them.
+- The dealer's total no longer counts the face-down card after a surrender or a bust.
 
 ### v0.6.0-alpha
 
