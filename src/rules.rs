@@ -236,9 +236,16 @@ impl Blackjack {
         &self.dealer
     }
 
-    /// True while the dealer's second card is still face down.
+    /// True while the dealer's second card is still face down. After a surrender or a bust the
+    /// dealer never turns it over, so it stays hidden until the next round.
     pub fn dealer_hole_hidden(&self) -> bool {
-        matches!(self.phase, Phase::Insurance { .. } | Phase::PlayerTurn { .. })
+        let given_up = |hand: &PlayerHand| {
+            matches!(hand.end, Some(HandEnd::Bust | HandEnd::Surrender))
+        };
+        match self.phase {
+            Phase::Insurance { .. } | Phase::PlayerTurn { .. } => true,
+            _ => !self.hands.is_empty() && self.hands.iter().all(given_up),
+        }
     }
 
     /// Last chance: below table 1's smallest bet the only bet is all-in (at table 1).
@@ -915,6 +922,33 @@ mod tests {
         g.apply(Action::Bet(3)).unwrap();
         assert_eq!(g.chips(), 0);
         assert_eq!(g.apply(Action::Double), Err(ActionError::CantDouble));
+    }
+
+    #[test]
+    fn the_hole_card_stays_hidden_when_the_dealer_never_turns_it_over() {
+        use Action::*;
+        // The cards, what the player does after a bet of 100, and whether the card is still hidden.
+        let rounds: [(&[Rank], &[Action], bool); 7] = [
+            (&[Ten, Ten, Six, Seven], &[], true),
+            (&[Ten, Ten, Six, Seven], &[Surrender], true),
+            (&[Ten, Ten, Six, Six, Ten], &[Hit], true),
+            (&[Ten, Ten, Six, Seven], &[Stand], false),
+            // One hand busts, but the other one stands.
+            (&[Eight, Ten, Eight, Seven, Six, King, King], &[Split, Hit, Stand], false),
+            // A Blackjack of the player, and one of the dealer.
+            (&[Ace, Nine, King, Seven], &[], false),
+            (&[Ten, Ace, Nine, King], &[Insurance(false)], false),
+        ];
+        for (cards, actions, hidden) in rounds {
+            let mut g = game(1000, cards);
+            assert!(!g.dealer_hole_hidden());
+            g.apply(Bet(3)).unwrap();
+            for &action in actions {
+                assert!(g.dealer_hole_hidden());
+                g.apply(action).unwrap();
+            }
+            assert_eq!(g.dealer_hole_hidden(), hidden, "{cards:?} {actions:?}");
+        }
     }
 
     #[test]

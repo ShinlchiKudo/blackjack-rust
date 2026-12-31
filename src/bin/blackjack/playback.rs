@@ -877,6 +877,41 @@ mod tests {
     }
 
     #[test]
+    fn the_total_counts_the_hole_card_only_when_it_is_turned_over() {
+        let texts = english();
+        let mut rules = Blackjack::new("Flo", Stats::default());
+        let mut playback = Playback::new(&rules);
+        // How many finished rounds left the card face down, and how many didn't.
+        let mut rounds = [0, 0];
+        for turn in 0..2000 {
+            let action = match rules.phase() {
+                Phase::Betting if rules.is_last_chance() => Action::AllIn,
+                Phase::Betting => Action::Bet(1),
+                Phase::Insurance { .. } => Action::Insurance(false),
+                Phase::PlayerTurn { .. } if rules.can_surrender() && turn % 3 == 0 => {
+                    Action::Surrender
+                }
+                Phase::PlayerTurn { .. } if turn % 2 == 0 => Action::Hit,
+                Phase::PlayerTurn { .. } => Action::Stand,
+                Phase::RoundOver => Action::NextRound,
+                Phase::MoveDownOffer { .. } => Action::MoveDown(true),
+                Phase::GameOver => Action::NewGame,
+            };
+            playback.play(rules.apply(action).expect("a step that is allowed"));
+            playback.finish(&rules, &texts);
+            if playback.shown.dealer.cards().is_empty() {
+                continue;
+            }
+            let hidden = playback.table_cards.shows_its_back(Place::Dealer(1));
+            assert_eq!(playback.shown.hole_hidden, hidden, "after {action:?}");
+            if matches!(rules.phase(), Phase::RoundOver | Phase::GameOver) {
+                rounds[usize::from(hidden)] += 1;
+            }
+        }
+        assert!(rounds.iter().all(|&count| count > 50), "{rounds:?}");
+    }
+
+    #[test]
     fn only_a_push_has_a_text() {
         for (outcome, payout, push) in [
             (Outcome::Win, 200, false),

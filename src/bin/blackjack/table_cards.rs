@@ -373,6 +373,18 @@ fn face_down() -> Quat {
 }
 
 #[cfg(test)]
+use loadoutlab_engine::glam;
+
+#[cfg(test)]
+impl TableCards {
+    /// True when the card at `place` shows its back.
+    pub fn shows_its_back(&self, place: Place) -> bool {
+        let card = self.cards.iter().find(|card| card.place == place);
+        card.is_some_and(|card| (card.mover.pose().rotation * glam::Vec3::Y).y < 0.0)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chip_tray;
