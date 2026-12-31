@@ -570,7 +570,7 @@ fn table(hud: &mut Hud, engine: &Engine, view: &View) {
         hud.add_with_shadow(word);
     }
     hud.labels.extend(insurance(engine, view));
-    for glide in playback.glides.iter().filter(|g| g.progress >= 0.0) {
+    for glide in &playback.glides {
         hud.add(glide_label(engine, glide, total));
     }
 
@@ -690,7 +690,7 @@ fn words(engine: &Engine, view: &View) -> Vec<Label> {
     let hands = &view.playback.shown.hands;
     let mut labels = Vec::new();
     for (index, hand) in hands.iter().enumerate() {
-        let Some((word, seconds)) = hand.word.filter(|(_, seconds)| *seconds >= 0.0) else {
+        let Some((word, seconds)) = hand.word else {
             continue;
         };
         let bet = layout::bet_place(hands.len(), index);

@@ -131,7 +131,7 @@ impl Stakes {
 }
 
 /// The middle of the bet of hand `hand`, at the height of a chip lying on the cloth.
-pub(super) fn place(hands: usize, hand: usize) -> Vec3 {
+pub fn place(hands: usize, hand: usize) -> Vec3 {
     layout::bet_place(hands, hand) + Vec3::Y * (HEIGHT / 2.0)
 }
 

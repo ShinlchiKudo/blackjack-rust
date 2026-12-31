@@ -10,12 +10,13 @@ use loadoutlab_engine::{Engine, MeshId, Object, Pose, TextureId, Thing};
 pub(crate) use motion::FLIGHT;
 use motion::{Motion, State};
 
+use crate::chip_tray;
 use crate::playback::Playback;
 use crate::light;
 use crate::{assets, layout};
 
-const RADIUS: f32 = 0.020;
-const HEIGHT: f32 = 0.0034;
+pub const RADIUS: f32 = 0.020;
+pub const HEIGHT: f32 = 0.0034;
 const TOLERANCE: f32 = 0.001;
 const LIFT: f32 = 0.002;
 
@@ -25,6 +26,9 @@ const PURPLE: usize = 6;
 
 /// The number of the gold chip among the chips to choose from, after the bets 1 to 5.
 pub(super) const ALL_IN: usize = GOLD + 1;
+
+/// How many colors there are: the five bets, gold and purple.
+pub const COLORS: usize = PURPLE + 1;
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Target {
@@ -257,11 +261,8 @@ impl Selection {
 
 pub struct Chips {
     pub(super) selection: Selection,
-    /// The color of the bets on the table. Leaving the table clears the choice, but the lost
-    /// bet is still on its way to the dealer then.
-    round_slot: Option<usize>,
     mesh: MeshId,
-    faces: [TextureId; 7],
+    faces: [TextureId; COLORS],
 
     /// The flat shape every number is printed on.
     value_mesh: MeshId,
@@ -286,7 +287,6 @@ impl Chips {
         }
         let mut chips = Self {
             selection: Selection::default(),
-            round_slot: None,
             mesh,
             faces,
             value_mesh: engine.rectangle("bet value", 1.0, 1.0, [1.0; 3]),
@@ -344,17 +344,13 @@ impl Chips {
     /// Draws the chips of the round: the bets, those of the settled hands in the same color,
     /// and the two special chips with everything the dealer pays for them.
     pub(super) fn draw_round(&mut self, engine: &mut Engine, bets: [u32; 5], playback: &Playback) {
-        if self.selection.in_round {
-            self.round_slot = self.selection.slot;
+        let slot = playback.color;
+        for (i, pose) in playback.stakes.poses().enumerate() {
+            self.draw_chip(engine, slot, Some(bets[slot]), pose, ("bet", i));
         }
-        // In an all-in none of the five is chosen, and the gold chip is the bet.
-        if let Some(slot) = self.round_slot {
-            for (i, pose) in playback.stakes.poses().enumerate() {
-                self.draw_chip(engine, slot, Some(bets[slot]), pose, ("bet", i));
-            }
-            for (i, chip) in playback.settled.iter().enumerate() {
+        for (i, chip) in playback.settled.iter().enumerate() {
+            if let Some(pose) = chip.pose() {
                 let amount = chip.paid.unwrap_or(bets[slot]);
-                let pose = chip.mover.pose();
                 self.draw_chip(engine, slot, Some(amount), pose, ("settled", i));
             }
         }
@@ -363,10 +359,25 @@ impl Chips {
             (PURPLE, "purple", &playback.purple),
         ];
         for (slot, name, special) in specials {
-            for (i, (amount, pose)) in special.chips().enumerate() {
+            for (i, amount, pose) in special.chips() {
                 self.draw_chip(engine, slot, amount, pose, (name, i));
             }
         }
+    }
+
+    /// The artwork of a color, also for the edges of the chips in the dealer's tray.
+    pub fn face(&self, color: usize) -> TextureId {
+        self.faces[color]
+    }
+
+    /// A chip without a number, as it stands in the dealer's tray.
+    pub fn blank(&self, color: usize, pose: Pose) -> [Object; 2] {
+        motion::faces(pose).map(|transform| Object {
+            mesh: self.mesh,
+            texture: self.faces[color],
+            transform,
+            thing: None,
+        })
     }
 
     /// One chip with the artwork of `slot` and its amount on both sides. A special chip that is
@@ -381,6 +392,7 @@ impl Chips {
     ) {
         let text = amount.map_or_else(|| word(slot).to_string(), |amount| number(slot, amount));
         let value = self.value(engine, text);
+        let size = chip_tray::number_size(pose);
         for transform in motion::faces(pose) {
             engine.objects.push(Object {
                 mesh: self.mesh,
@@ -388,10 +400,13 @@ impl Chips {
                 transform,
                 thing: Some(thing),
             });
-            engine.objects.push(Object {
-                transform: transform * value.transform,
-                ..value
-            });
+            if size > 0.0 {
+                let flat = Vec3::new(size, 1.0, size);
+                engine.objects.push(Object {
+                    transform: transform * value.transform * Mat4::from_scale(flat),
+                    ..value
+                });
+            }
         }
     }
 }

@@ -375,6 +375,7 @@ fn face_down() -> Quat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chip_tray;
     use loadoutlab_engine::glam::Vec3;
 
     #[test]
@@ -439,6 +440,7 @@ mod tests {
                         let point = pose.position + pose.rotation * corner;
                         assert!(point.y > 0.0, "{point} is below the table");
                         assert!(!dealing_shoe::hits_the_holder(point), "{point}, {used}");
+                        assert!(!chip_tray::hits(point), "{point}, {used}");
                     }
                 }
             }

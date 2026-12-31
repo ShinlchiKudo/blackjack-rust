@@ -8,6 +8,7 @@ use loadoutlab_engine::{Engine, Object, TextureId};
 
 use crate::assets;
 use crate::cards;
+use crate::chip_tray;
 use crate::dealing_shoe::{self, HOLDER_HEIGHT, SHOE_HEIGHT};
 use crate::furniture;
 use crate::light;
@@ -68,6 +69,10 @@ pub const SHOE_TURN: f32 = -PI / 6.0;
 /// Where the discard pile lies: on the left, near the dealer.
 pub const DISCARD_PILE: Vec3 = Vec3::new(-0.34, 0.0, -0.22);
 
+/// Where the dealer's chip tray stands: the middle of its front edge. Behind the dealer's cards,
+/// between the shoe and the holder.
+pub const CHIP_TRAY: Vec3 = Vec3::new(-0.005, 0.0, -0.257);
+
 /// The middle of the pile while the cards are shuffled: between the shoe and the holder, a bit
 /// closer to the player, so nothing stands in front of it.
 pub const SHUFFLING: Vec3 = Vec3::new(0.0, ABOVE_TABLE, -0.10);
@@ -80,9 +85,11 @@ pub fn bet_chips(slot: usize) -> Vec3 {
     Vec3::new(x, ABOVE_TABLE, z)
 }
 
-/// The place of the dealer's card number `index` (counted from 0).
+/// The place of the dealer's card number `index` (counted from 0). From the sixth one on they only
+/// go to the right, because behind them stands the chip tray.
 pub fn dealer_card(index: usize) -> Vec3 {
-    DEALER_CARDS + CARD_STEP * index as f32
+    let back = CARD_STEP.z * index.min(4) as f32;
+    (DEALER_CARDS + CARD_STEP * index as f32).with_z(DEALER_CARDS.z + back)
 }
 
 /// The place of card number `index` in hand number `hand` (both counted from 0), when the
@@ -163,7 +170,7 @@ fn is_cloth(point: Vec3) -> bool {
     point.z >= CLOTH_BACK && from_middle.length() <= CLOTH_RADIUS
 }
 
-/// Tests the table bounds and excludes the shoe and discard pile.
+/// Tests the table bounds and excludes the shoe, the discard pile and the chip tray.
 pub(super) fn on_cloth(engine: &Engine, point: Vec2) -> bool {
     let Some(floor) = engine.point_at_height(point, 0.0) else {
         return false;
@@ -174,6 +181,12 @@ pub(super) fn on_cloth(engine: &Engine, point: Vec2) -> bool {
     for (center, turn, size, [_, height]) in [
         (SHOE, SHOE_TURN, dealing_shoe::SHOE, SHOE_HEIGHT),
         (DISCARD_PILE, 0.0, dealing_shoe::HOLDER, HOLDER_HEIGHT),
+        (
+            CHIP_TRAY - Vec3::Z * chip_tray::SIZE.y / 2.0,
+            0.0,
+            chip_tray::SIZE,
+            [0.0, chip_tray::HIGHEST],
+        ),
     ] {
         let Some(top) = engine.point_at_height(point, height) else {
             continue;

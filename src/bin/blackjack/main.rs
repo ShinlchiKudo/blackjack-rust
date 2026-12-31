@@ -8,6 +8,7 @@
 mod assets;
 mod camera;
 mod cards;
+mod chip_tray;
 mod chips;
 mod credits;
 mod dealing_shoe;
@@ -39,6 +40,7 @@ use loadoutlab_engine::{Engine, Game, Key, LoadingScreen, Object, WindowMode};
 
 use camera::Camera;
 use cards::Cards;
+use chip_tray::ChipTray;
 use chips::special::Ready;
 use chips::{Chips, Target};
 use credits::Credits;
@@ -168,6 +170,8 @@ struct BlackjackGame {
     furniture: Vec<Object>,
     /// The shoe and the holder for the used cards.
     dealing_shoe: DealingShoe,
+    /// The dealer's chips.
+    chip_tray: ChipTray,
     /// The small sign with the whole bet of the round, and with the dealer's Blackjack.
     sign: BetSign,
     /// What the displays at the table need from the assets.
@@ -219,6 +223,7 @@ impl Game for BlackjackGame {
         let wood = furniture::wood(engine);
         let furniture = layout::furniture(engine, wood);
         let dealing_shoe = DealingShoe::load(engine, wood);
+        let chip_tray = ChipTray::load(engine, wood, &chips);
         let sign = BetSign::load(engine);
         let look = Look::load(engine);
         // The same save as the console version.
@@ -241,6 +246,7 @@ impl Game for BlackjackGame {
             chip_table: 1,
             furniture,
             dealing_shoe,
+            chip_tray,
             sign,
             look,
             playback,
@@ -667,7 +673,7 @@ impl BlackjackGame {
     fn new_game(&mut self, name: String) {
         let all_time = self.rules.all_time_stats().clone();
         self.rules = Blackjack::new(&name, all_time);
-        self.playback = Playback::for_menu(&self.rules);
+        self.playback.start_over(&self.rules);
         self.save();
         self.sit_down();
         let greeting = self.texts.with("greeting", &[("name", name.into())]);
@@ -982,6 +988,10 @@ impl BlackjackGame {
     /// and the buttons; the button under the mouse lights up.
     fn show(&mut self, engine: &mut Engine, seconds: f32) {
         engine.objects.clear();
+        // Before the table: what lies hidden below the tray then costs almost no time.
+        engine
+            .objects
+            .extend(self.chip_tray.objects(&self.chips, &self.playback.rows));
         engine.objects.extend_from_slice(&self.furniture);
         // Every card where it is right now, on its place or on its way.
         let table_cards = &self.playback.table_cards;

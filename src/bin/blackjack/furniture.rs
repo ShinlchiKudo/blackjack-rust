@@ -84,7 +84,7 @@ impl Shape {
     }
 
     /// Adds four corners as two triangles: counter-clockwise, seen from the side that shows.
-    fn face(&mut self, [a, b, c, d]: [u16; 4]) {
+    pub fn face(&mut self, [a, b, c, d]: [u16; 4]) {
         self.indices.extend([a, b, c, a, c, d]);
     }
 

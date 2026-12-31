@@ -5,6 +5,7 @@ use blackjack::table;
 use loadoutlab_engine::glam::{Mat4, Vec2};
 use loadoutlab_engine::{Anchor, Engine, FontId, Game, Key, Label};
 
+use crate::chip_tray::{ChipTray, Rows};
 use crate::dealing_shoe::{DealingShoe, Stock};
 use crate::furniture;
 use crate::keys::Keys;
@@ -53,6 +54,9 @@ impl Game for Preview {
         };
         let shoe = DealingShoe::load(engine, wood).objects(&cards, stock, None);
         engine.objects.extend(shoe);
+        let chips = Chips::load(engine);
+        let tray = ChipTray::load(engine, wood, &chips).objects(&chips, &Rows::new());
+        engine.objects.extend(tray);
         for (rank, suit, position) in [
             (Rank::Ten, Suit::Hearts, layout::dealer_card(0)),
             (Rank::King, Suit::Spades, layout::dealer_card(1)),
@@ -65,7 +69,7 @@ impl Game for Preview {
                 .extend(cards.objects(Card { rank, suit }, place, None));
         }
         let mut preview = Self {
-            chips: Chips::load(engine),
+            chips,
             texts,
             table: table::COUNT,
             fixed_objects: engine.objects.len(),

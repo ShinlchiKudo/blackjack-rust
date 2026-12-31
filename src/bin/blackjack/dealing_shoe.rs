@@ -21,7 +21,8 @@ const PAPER_TILE: f32 = 0.06;                       // How far one copy of the i
 
 const BASE: f32 = 0.010;                            // How high the wooden bases are,
 const LINE: [f32; 2] = [0.0062, 0.0074];            // where the golden line on them starts and ends,
-const LINE_OUT: f32 = 0.0006;                       // and how far it sticks out.
+pub const LINE_OUT: f32 = 0.0006;                   // and how far it sticks out.
+pub const GOLD: [u8; 3] = [214, 168, 80];           // The color of the line.
 const GLASS: f32 = 0.003;                           // How thick the walls are,
 const INSET: f32 = 0.002;                           // and how far behind the end of the base they stand.
 const NARROW: f32 = 0.004;                          // Smaller faces of a wall are its brighter edges.
@@ -47,11 +48,11 @@ const HOLDER_SLANT: f32 = 0.028;                    // and how long the slanted 
 const HOLDER_ROOM: f32 = cards::WIDTH + 0.005;      // The room between its walls.
 
 /// One flat face: its corners, counter-clockwise seen from the side that shows.
-type Face = Vec<Vec3>;
+pub type Face = Vec<Vec3>;
 
 /// Pulls a drawing apart to a part with this width; `x` is where its middle is. The outline goes
 /// counter-clockwise and has no dents.
-fn part(outline: &[Vec2], width: f32, x: f32) -> Vec<Face> {
+pub fn part(outline: &[Vec2], width: f32, x: f32) -> Vec<Face> {
     let (left, right) = (x - width / 2.0, x + width / 2.0);
     let corner = |x: f32, point: Vec2| Vec3::new(x, point.y, point.x);
     let mut faces: Vec<Face> = vec![
@@ -76,7 +77,7 @@ fn part(outline: &[Vec2], width: f32, x: f32) -> Vec<Face> {
 }
 
 /// Draws a box from its lower back corner to its upper front corner.
-fn upright(from: Vec2, to: Vec2) -> [Vec2; 4] {
+pub fn upright(from: Vec2, to: Vec2) -> [Vec2; 4] {
     [from, Vec2::new(to.x, from.y), to, Vec2::new(from.x, to.y)]
 }
 
@@ -92,7 +93,7 @@ fn leaning(front: Vec2, thickness: f32, height: f32) -> [Vec2; 4] {
 }
 
 /// Puts faces together to a shape. `image` says which place of the texture lies at a corner.
-fn shape(faces: &[Face], tint: Vec3, image: impl Fn(Vec3) -> Vec2) -> Shape {
+pub fn shape(faces: &[Face], tint: Vec3, image: impl Fn(Vec3) -> Vec2) -> Shape {
     let mut shape = Shape::default();
     for face in faces {
         let numbers: Vec<u16> = face
@@ -115,12 +116,12 @@ fn is_narrow(face: &Face) -> bool {
 }
 
 /// Which place of the wood lies at a corner. The grain also runs down the sides.
-fn on_wood(place: Vec3) -> Vec2 {
+pub fn on_wood(place: Vec3) -> Vec2 {
     Vec2::new(place.x + place.z / 2.0, place.z - place.y) / 0.35
 }
 
 /// For parts without an image: every corner gets the same color.
-fn plain(_: Vec3) -> Vec2 {
+pub fn plain(_: Vec3) -> Vec2 {
     Vec2::ZERO
 }
 
@@ -176,7 +177,7 @@ struct Looks {
 impl Looks {
     /// Makes the gold and the glass. The wood is the same as at the rim of the table.
     fn load(engine: &mut Engine, wood: TextureId) -> Looks {
-        let gold = engine.solid_texture([214, 168, 80]);
+        let gold = engine.solid_texture(GOLD);
         engine.set_shine(gold, light::GOLD_SHINE);
         let mut glass = |color, cover| {
             let texture = engine.glass_texture(color, cover);
@@ -233,9 +234,9 @@ fn blocks(
     })
 }
 
-/// A stack of `count` cards: 100 cards are the blocks 64, 32, 4. `place` says where a block
+/// A stack of `count` cards or chips: 100 cards are the blocks 64, 32, 4. `place` says where a block
 /// goes that comes after so many cards.
-fn stack(blocks: &[Object; BLOCKS], count: usize, place: impl Fn(usize) -> Mat4) -> Vec<Object> {
+pub fn stack(blocks: &[Object], count: usize, place: impl Fn(usize) -> Mat4) -> Vec<Object> {
     let mut objects = Vec::new();
     let mut done = 0;
     for (number, block) in blocks.iter().enumerate().rev() {        // The biggest one that still fits comes next. So most of the stack stays the same when a card comes or goes.
@@ -249,7 +250,7 @@ fn stack(blocks: &[Object; BLOCKS], count: usize, place: impl Fn(usize) -> Mat4)
 }
 
 /// The same object somewhere else.
-fn moved(object: Object, by: Mat4) -> Object {
+pub fn moved(object: Object, by: Mat4) -> Object {
     Object {
         transform: by * object.transform,
         ..object

@@ -5,8 +5,9 @@ use loadoutlab_engine::glam::{Vec2, Vec3};
 use loadoutlab_engine::{Engine, Pose};
 
 use super::motion::{self, Motion};
-use super::settling::{SettledChip, pay, take_away};
+use super::settling::{self, Bet, SettledChip, into_the_tray};
 use super::{GOLD, HEIGHT, LIFT, PURPLE, chip_entry, hits_chip};
+use crate::chip_tray::Rows;
 use crate::layout;
 
 /// How a chip lies ready.
@@ -78,7 +79,7 @@ impl SpecialChip {
         self.state = State::Placed;
         self.amount = Some(amount);
         // The flight starts right where the chip is.
-        self.update(0.0, 1.0);
+        self.move_own(0.0, 1.0);
     }
 
     /// The amount of the bet while the chip lies on the table.
@@ -86,15 +87,21 @@ impl SpecialChip {
         self.amount.filter(|_| self.state == State::Placed)
     }
 
-    /// The bet is settled and `payout` comes back for it. A lost chip goes to the dealer;
+    /// The bet is settled and `payout` comes back for it. A lost chip goes into the dealer's tray;
     /// otherwise it goes to the player, together with one for the winnings, after both have lain
     /// there for `rest` seconds.
-    pub fn settle(&mut self, payout: u32, rest: f32) {
-        let Some(bet) = self.bet() else {
+    pub fn settle(&mut self, rows: &mut Rows, payout: u32, rest: f32) {
+        let Some(amount) = self.bet() else {
             return;
         };
         let place = self.motion.end();
-        self.settled = pay(place.position, &[place], 0.0, bet, payout, rest);
+        let bet = Bet {
+            color: self.slot,
+            place: place.position,
+            stakes: &[place],
+            amount,
+        };
+        settling::settle(&mut self.settled, rows, &bet, payout, rest);
         self.state = State::Gone;
     }
 
@@ -106,6 +113,11 @@ impl SpecialChip {
     /// The table is cleared for the next round: a new chip slides in for one that is gone.
     pub fn refill(&mut self) {
         self.settled.clear();
+        self.replace();
+    }
+
+    /// A new chip slides in for one that is gone.
+    fn replace(&mut self) {
         if self.state == State::Gone {
             self.state = State::Ready(Ready::Flat);
             self.motion = Motion::away(self.slot);
@@ -114,18 +126,27 @@ impl SpecialChip {
 
     /// The player leaves the table: the dealer takes the bet of an unfinished round, and a new
     /// chip slides in.
-    pub fn leave(&mut self) {
-        let bet = (self.state == State::Placed).then_some(self.motion.pose);
-        if bet.is_some() {
+    pub fn leave(&mut self, rows: &Rows) {
+        if self.state == State::Placed {
+            into_the_tray(&mut self.settled, rows, self.slot, &[self.motion.pose], 0.0);
             self.state = State::Gone;
         }
-        self.refill();
-        self.settled.extend(take_away(bet.into_iter().collect()));
+        self.replace();
     }
 
     /// Lets time pass. Only the ways over the table follow the `speed` of the game; choosing a
     /// chip always feels the same.
-    pub fn update(&mut self, seconds: f32, speed: f32) {
+    pub fn update(&mut self, rows: &mut Rows, seconds: f32, speed: f32) {
+        self.move_own(seconds, speed);
+        settling::move_on(&mut self.settled, rows, seconds * speed);
+        // Nothing clears the table after the player has left it.
+        if matches!(self.state, State::Ready(_)) {
+            self.settled.retain(|chip| chip.mover.is_moving());
+        }
+    }
+
+    /// Moves the chip itself, without those that are settled.
+    fn move_own(&mut self, seconds: f32, speed: f32) {
         let state = match self.state {
             State::Ready(Ready::Flat) => motion::State::Flat,
             State::Ready(Ready::Hover) => motion::State::Hover,
@@ -136,21 +157,12 @@ impl SpecialChip {
         let travels = self.state == State::Placed || self.motion.is_traveling();
         let own_speed = if travels { speed } else { 1.0 };
         self.motion.update(self.slot, state, seconds * own_speed);
-        for chip in &mut self.settled {
-            chip.mover.update(seconds * speed);
-        }
-        // Nothing clears the table after the player has left it.
-        if matches!(self.state, State::Ready(_)) {
-            self.settled.retain(|chip| chip.mover.is_moving());
-        }
     }
 
     /// Every chip goes straight to where it is going.
-    pub fn finish(&mut self) {
-        for chip in &mut self.settled {
-            chip.mover.finish();
-        }
-        self.update(f32::INFINITY, 1.0);
+    pub fn finish(&mut self, rows: &mut Rows) {
+        settling::finish(&mut self.settled, rows);
+        self.update(rows, f32::INFINITY, 1.0);
     }
 
     /// True while a bet is on its way. The game doesn't wait for a chip that only lies ready.
@@ -159,14 +171,14 @@ impl SpecialChip {
             || self.settled.iter().any(|chip| chip.mover.is_moving())
     }
 
-    /// Everything to draw: each chip with its amount. Without one it is no bet and shows its
-    /// word.
-    pub fn chips(&self) -> impl Iterator<Item = (Option<u32>, Pose)> {
-        let own = (self.state != State::Gone).then(|| (self.bet(), self.motion.pose));
-        let settled = self
-            .settled
-            .iter()
-            .map(|chip| (chip.paid.or(self.amount), chip.mover.pose()));
+    /// Everything to draw: each chip with its number among them, which it keeps on its whole way,
+    /// and its amount. Without one it is no bet and shows its word.
+    pub fn chips(&self) -> impl Iterator<Item = (usize, Option<u32>, Pose)> {
+        let own = (self.state != State::Gone).then(|| (0, self.bet(), self.motion.pose));
+        let settled = self.settled.iter().enumerate().filter_map(|(i, chip)| {
+            let amount = chip.paid.or(self.amount);
+            chip.pose().map(|pose| (i + 1, amount, pose))
+        });
         own.into_iter().chain(settled)
     }
 
@@ -199,7 +211,7 @@ mod tests {
 
     fn seen(chip: &SpecialChip) -> Vec<(Option<u32>, Vec3)> {
         chip.chips()
-            .map(|(amount, pose)| (amount, pose.position))
+            .map(|(_, amount, pose)| (amount, pose.position))
             .collect()
     }
 
@@ -210,39 +222,40 @@ mod tests {
 
     #[test]
     fn only_a_bet_shows_a_number() {
+        let mut rows = Rows::new();
         let mut chip = SpecialChip::purple();
         assert_eq!(seen(&chip), [(None, home(PURPLE))]);
         chip.wait(Ready::Raised);
-        chip.finish();
+        chip.finish(&mut rows);
         let [(None, raised)] = seen(&chip)[..] else {
             panic!("the raised chip still shows its word");
         };
         assert!(raised.y > home(PURPLE).y + RADIUS / 2.0);
         // The player says no.
         chip.wait(Ready::Flat);
-        chip.finish();
+        chip.finish(&mut rows);
         assert_eq!(seen(&chip), [(None, home(PURPLE))]);
         chip.place(50);
-        chip.finish();
+        chip.finish(&mut rows);
         let spot = layout::INSURANCE + Vec3::Y * (HEIGHT / 2.0);
         assert_eq!(seen(&chip), [(Some(50), spot)]);
     }
 
     #[test]
-    fn a_lost_chip_goes_to_the_dealer_and_a_new_one_comes_from_the_player() {
+    fn a_lost_chip_goes_into_the_tray_and_a_new_one_comes_from_the_player() {
+        let mut rows = Rows::new();
         let mut chip = SpecialChip::gold();
         chip.wait(Ready::Raised);
-        chip.finish();
+        chip.finish(&mut rows);
         chip.place(1000);
         assert!(chip.is_moving());
-        chip.finish();
-        chip.settle(0, REST);
+        chip.finish(&mut rows);
+        chip.settle(&mut rows, 0, REST);
         assert!(chip.is_moving() && chip.bet().is_none());
-        chip.finish();
-        let [(Some(1000), lost)] = seen(&chip)[..] else {
-            panic!("only the lost bet is left");
-        };
-        assert!(lost.z < layout::dealer_card(0).z);
+        chip.finish(&mut rows);
+        // Now it is one of the chips in the tray.
+        assert!(seen(&chip).is_empty());
+        assert_eq!(rows.count(GOLD), Rows::new().count(GOLD) + 1);
         chip.refill();
         let [(None, new)] = seen(&chip)[..] else {
             panic!("a new chip without a number");
@@ -250,77 +263,84 @@ mod tests {
         assert!(new.z > home(GOLD).z + 0.2);
         // The game doesn't wait for it.
         assert!(!chip.is_moving());
-        chip.update(1.0, 1.0);
-        chip.update(1.0, 1.0);
+        chip.update(&mut rows, 1.0, 1.0);
+        chip.update(&mut rows, 1.0, 1.0);
         assert_eq!(seen(&chip), [(None, home(GOLD))]);
     }
 
     #[test]
     fn a_win_goes_to_the_player_and_the_next_round_gets_a_new_chip() {
+        let mut rows = Rows::new();
         let mut chip = SpecialChip::purple();
         chip.place(50);
-        chip.settle(150, REST);
-        let amounts: Vec<_> = chip.chips().map(|chip| chip.0).collect();
+        chip.settle(&mut rows, 150, REST);
+        let amounts: Vec<_> = chip.chips().map(|chip| chip.1).collect();
         assert_eq!(amounts, [Some(50), Some(100)]);
-        chip.finish();
+        chip.finish(&mut rows);
         assert!(seen(&chip).iter().all(|(_, place)| place.z > 0.25));
         chip.refill();
-        chip.finish();
+        chip.finish(&mut rows);
         assert_eq!(seen(&chip), [(None, home(PURPLE))]);
     }
 
     #[test]
     fn half_of_a_surrendered_all_in_comes_back() {
+        let mut rows = Rows::new();
         let mut chip = SpecialChip::gold();
         chip.place(1000);
-        chip.settle(500, REST);
-        chip.finish();
-        let [(Some(1000), lost), (Some(500), half)] = seen(&chip)[..] else {
-            panic!("the lost chip and half of the bet");
+        chip.settle(&mut rows, 500, REST);
+        chip.finish(&mut rows);
+        let [(Some(500), half)] = seen(&chip)[..] else {
+            panic!("half of the bet, and the lost chip is in the tray");
         };
-        assert!(lost.z < layout::dealer_card(0).z && half.z > 0.25);
+        assert!(half.z > 0.25);
+        // One chip came out and one went in.
+        assert_eq!(rows, Rows::new());
     }
 
     #[test]
     fn leaving_the_table_takes_the_bet_and_brings_a_new_chip() {
+        let mut rows = Rows::new();
         let mut chip = SpecialChip::gold();
         chip.place(1000);
-        chip.finish();
-        chip.leave();
+        chip.finish(&mut rows);
+        chip.leave(&rows);
         assert_eq!(chip.chips().count(), 2);
         for _ in 0..200 {
-            chip.update(0.02, 1.0);
+            chip.update(&mut rows, 0.02, 1.0);
         }
         assert_eq!(seen(&chip), [(None, home(GOLD))]);
         // Without a bet nothing changes.
-        chip.leave();
+        chip.leave(&rows);
         assert_eq!(seen(&chip), [(None, home(GOLD))]);
     }
 
     #[test]
     fn only_the_ways_over_the_table_follow_the_speed() {
-        let raised = |speed| {
+        let mut rows = Rows::new();
+        let mut raised = |speed| {
             let mut chip = SpecialChip::gold();
             chip.wait(Ready::Raised);
-            chip.update(0.1, speed);
+            chip.update(&mut rows, 0.1, speed);
             seen(&chip)
         };
         assert_eq!(raised(1.0), raised(3.0));
         let mut chip = SpecialChip::gold();
         chip.place(1000);
-        chip.update(FLIGHT * 0.6, 2.0);
+        chip.update(&mut rows, FLIGHT * 0.6, 2.0);
         assert!(!chip.is_moving());
     }
 
     #[test]
     fn the_mouse_finds_a_chip_only_while_it_lies_ready() {
+        let mut rows = Rows::new();
         let eye = layout::CAMERA_EYE;
         let floor = |point: Vec3| eye + (point - eye) * (eye.y / (eye.y - point.y));
         let mut chip = SpecialChip::gold();
         assert!(chip.is_hit(floor(home(GOLD))));
         assert!(!chip.is_hit(floor(home(PURPLE))));
         chip.wait(Ready::Raised);
-        chip.finish();
+        chip.finish(&mut rows);
         // The raised chip and the place below it.
         assert!(chip.is_hit(floor(chip.motion.pose.position)));
         assert!(chip.is_hit(floor(home(GOLD))));
@@ -341,6 +361,7 @@ mod tests {
 
     #[test]
     fn the_insurance_never_touches_the_bet_the_oval_or_the_cards() {
+        let mut rows = Rows::new();
         let bet = layout::bet_place(1, 0) + Vec3::Y * (HEIGHT / 2.0);
         let cards_beside = [
             layout::dealer_card(0),
@@ -354,13 +375,13 @@ mod tests {
         for payout in [0, 150] {
             let mut chip = SpecialChip::purple();
             chip.wait(Ready::Raised);
-            chip.finish();
+            chip.finish(&mut rows);
             chip.place(50);
             for step in 0..200 {
                 if step == 50 {
-                    chip.settle(payout, REST);
+                    chip.settle(&mut rows, payout, REST);
                 }
-                for (_, pose) in chip.chips() {
+                for (.., pose) in chip.chips() {
                     let place = pose.position;
                     // The lowest point of a chip that isn't flat yet.
                     let up = pose.rotation * Vec3::Y;
@@ -374,7 +395,7 @@ mod tests {
                         assert!(!over_card || low > 0.002, "through a card at {place}");
                     }
                 }
-                chip.update(0.01, 1.0);
+                chip.update(&mut rows, 0.01, 1.0);
             }
         }
     }
