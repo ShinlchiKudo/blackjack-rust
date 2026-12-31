@@ -22,6 +22,7 @@ mod loading;
 mod menu;
 mod playback;
 mod preview;
+mod room;
 mod settings;
 mod settings_menu;
 mod shuffling;

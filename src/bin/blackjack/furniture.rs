@@ -285,7 +285,7 @@ fn print(engine: &mut Engine) -> Vec<Object> {
 }
 
 /// Loads one of the images that repeat.
-fn tiles(engine: &mut Engine, name: &str) -> TextureId {
+pub fn tiles(engine: &mut Engine, name: &str) -> TextureId {
     engine
         .load_tiles(assets::path(&format!("textures/{name}.png")))
         .unwrap_or_else(|error| panic!("could not load {name}: {error}"))

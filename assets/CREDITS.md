@@ -14,6 +14,8 @@ Every file in `assets/` with its source and license. Add a line as soon as a fil
 | `textures/title-de.png`, `textures/title-en.png` | Golden title of the main menu in German and English | ShinlchiKudo with ChatGPT (AI-generated) | MIT OR Apache-2.0 |
 | `intro/loading.png` | Picture of the loading screen: the title “BlackJack”, two cards and the five chips of this game on its table | ShinlchiKudo with ChatGPT (AI-generated) | MIT OR Apache-2.0 |
 | `intro/nvidia-background.png` | Dark, plain background for the NVIDIA logo at the start; the logo itself is not in it | ShinlchiKudo with ChatGPT (AI-generated) | MIT OR Apache-2.0 |
+| `textures/room-hall.png` | The casino hall behind the main menu, out of focus; a strip of the original picture | ShinlchiKudo with ChatGPT (AI-generated) | MIT OR Apache-2.0 |
+| `textures/room-carpet.png` | Dark red carpet with fine gold, repeats without a seam | ShinlchiKudo with ChatGPT (AI-generated) | MIT OR Apache-2.0 |
 | `textures/table-wood.png` | Dark burl wood for the table frame | ShinlchiKudo with ChatGPT (AI-generated) | MIT OR Apache-2.0 |
 | `textures/table-fabric.jpg`, `textures/table-fabric.png` | Floral Jacquard, original diffuse map and PNG copy | [Poly Haven](https://polyhaven.com/a/floral_jacquard), photography by colormass, processing by Rico Cilliers | [CC0](https://polyhaven.com/license) |
 | `textures/table-fabric_leather.png` | Dark brown leather for the padded rim | ShinlchiKudo with ChatGPT (AI-generated) | MIT OR Apache-2.0 |

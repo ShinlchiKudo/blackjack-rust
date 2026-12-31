@@ -126,6 +126,7 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `hud/settings_view.rs` | How the settings look: rows, arrows and the sliders |
 | `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie, how big the cloth is, and where the player sees it from |
 | `furniture.rs` | The table itself: cloth, leather rim, wooden frame and golden print |
+| `room.rs` | The casino around the table: the carpet, and the round wall with the picture of the hall |
 | `light.rs` | The casino lamp with its shadows, and how gold, wood and chips shine |
 | `sign.rs` | The small wooden sign with the whole bet of the round, or with the dealer's Blackjack |
 | `cards.rs` | Loads the card images |
@@ -152,7 +153,7 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 ## What's next
 
 - Check the lettering at small window sizes
-- The rest of the look: the room and the dealer
+- The rest of the look: the dealer
 - Testing the finished downloads on Windows
 - More card games on the same engine, starting with Solitaire
 
@@ -177,6 +178,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ### Unreleased
 
+- The table stands in a casino now: a dark red carpet around it, and behind the main menu a big hall with lamps, tables and slot machines.
 - The king, the queen and the jack have new pictures. The figures look out of the gold frame at the top, and the suit is only in the corners of the card.
 - Spades, hearts, diamonds and clubs have an engraved pattern on all cards.
 - The shoe is a transparent dealing shoe now, and the used cards lie in a transparent holder. Both show how many cards there really are, and a yellow cut card shows when the shoe will be shuffled.

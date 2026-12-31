@@ -12,6 +12,7 @@ use crate::chip_tray;
 use crate::dealing_shoe::{self, HOLDER_HEIGHT, SHOE_HEIGHT};
 use crate::furniture;
 use crate::light;
+use crate::room;
 
 /// The player's eyes: 52 cm from the middle of the table towards the player, 62 cm above it.
 /// From there the whole table is in the picture.
@@ -25,8 +26,8 @@ pub const CAMERA_TARGET: Vec3 = Vec3::new(0.0, 0.0, 0.02);
 pub const MENU_EYE: Vec3 = Vec3::new(0.35, 0.45, 0.60);
 
 /// The point the main menu looks at. It lies left of the cards and chips, so they are on the
-/// right of the picture, beside the buttons.
-pub const MENU_TARGET: Vec3 = Vec3::new(-0.44, 0.0, 0.02);
+/// right of the picture, beside the buttons. It is a bit above the table, so the hall shows.
+pub const MENU_TARGET: Vec3 = Vec3::new(-0.44, 0.14, 0.02);
 
 /// The cloth is a half circle with its round side towards the player: its radius, and the
 /// middle of the circle on the z axis.
@@ -217,10 +218,12 @@ pub(super) fn on_cloth(engine: &Engine, point: Vec2) -> bool {
     true
 }
 
-/// The things that never change: the table and the oval on it.
+/// The things that never change: the table, the oval on it and the room around them.
 pub fn furniture(engine: &mut Engine, wood: TextureId) -> Vec<Object> {
     let mut objects = furniture::table(engine, wood);
     objects.push(betting_spot(engine));
+    // Behind the table: what it hides of the room then costs almost no time.
+    objects.extend(room::room(engine));
     objects
 }
 
