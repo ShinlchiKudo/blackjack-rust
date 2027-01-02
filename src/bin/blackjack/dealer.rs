@@ -1,20 +1,23 @@
 //! The dealer: a lady in a black evening dress with long ivory gloves. For now she is a placeholder made of
-//! round shapes, and she doesn't move yet.
+//! round shapes.
 //!
 //! Every part is built around the joint it hangs on: an arm around its shoulder, a hand around its wrist. So
-//! later only the joints have to move. The real model takes the same places.
+//! only the joints have to move. Her hands say where they are (`hands.rs`), and the arms follow. The real model
+//! takes the same places.
 
 mod clay;
+mod hands;
 
 use std::f32::consts::TAU;
 
 use loadoutlab_engine::glam::{Mat4, Quat, Vec2, Vec3};
-use loadoutlab_engine::{Engine, Object, Shine, ease_in_out};
+use loadoutlab_engine::{Engine, Object, Pose, Shine, bend_arm, ease_in_out};
 
 use crate::dealing_shoe::GOLD;
 use crate::furniture::Shape;
 use crate::{layout, light};
 use clay::{ball, cut, hoop, melt, mold, pillow, stick, trim};
+pub use hands::Hands;
 
 const BACK: f32 = -0.515;                                   // She stands so far behind the middle of the table,
 const LEAN: f32 = 0.10;                                     // and leans a bit over it, in radians.
@@ -24,12 +27,9 @@ const HEAD: Vec3 = Vec3::new(0.0, 0.488, 0.0);              // The middle of the
 const HEAD_TURN: f32 = 0.16;                                // and how far she turns it to the main menu.
 const UPPER_ARM: f32 = 0.265;                               // From the shoulder to the elbow,
 const FOREARM: f32 = 0.245;                                 // and from there to the wrist.
-const ELBOWS: [Vec3; 2] = [
-    Vec3::new(-0.34, 0.1164, -0.563),                       // The right elbow,
-    Vec3::new(0.3424, 0.1578, -0.6151),                     // and the left one.
-];
-const HAND_DOWN: f32 = 0.09;                                // How far the hands hang down, in radians,
-const CURL: f32 = 0.35;                                     // and how far the fingers bend: 1 is half a fist.
+const ELBOW: Vec3 = Vec3::new(0.9, -0.6, -0.5);             // The left elbow points there: out, down and back.
+const ELBOW_UP: f32 = 1.3;                                  // It points so much more up when the hand is at the middle of the table.
+const CURL: f32 = 0.35;                                     // How far the fingers bend: 1 is half a fist.
 const SMALL: f32 = 0.93;                                    // The hand is drawn a bit too big.
 pub const HAND: Vec2 = Vec2::new(0.11, 0.22);                // The box around a resting hand: its width and its length,
 pub const HAND_HEIGHT: f32 = 0.075;                         // and how high it is.
@@ -92,19 +92,29 @@ impl Look {
     }
 }
 
-/// One part of her: its shape around a joint, what it is made of, and where the joint is.
+/// What a part hangs on. Of two arms and hands number 0 is the right one and 1 the left one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Joint {
+    Body,
+    Head,
+    Shoulder(usize),
+    Elbow(usize),
+    Wrist(usize),
+}
+
+/// One part of her: its shape around a joint, what it is made of, and which joint it is.
 struct Part {
     name: &'static str,
     shape: Shape,
     look: Look,
-    joint: Mat4,
+    joint: Joint,
 }
 
 /// Makes the shape of a part. `room` are two corners of the space it needs, `cell` says how fine it is.
 fn part(
     name: &'static str,
     look: Look,
-    joint: Mat4,
+    joint: Joint,
     room: [Vec3; 2],
     cell: f32,
     form: impl Fn(Vec3) -> f32,
@@ -126,7 +136,7 @@ impl Part {
 }
 
 /// A golden wire or band, see `hoop`.
-fn jewelry(name: &'static str, joint: Mat4, places: &[Vec3], up: Vec3, size: Vec2) -> Part {
+fn jewelry(name: &'static str, joint: Joint, places: &[Vec3], up: Vec3, size: Vec2) -> Part {
     Part {
         name,
         shape: hoop(places, up, size, Look::Gold.color()),
@@ -145,10 +155,34 @@ fn body() -> Mat4 {
     Mat4::from_translation(Vec3::Z * BACK) * Mat4::from_rotation_x(LEAN)
 }
 
-/// The place of a joint whose z axis points to the next one.
-fn towards(from: Vec3, to: Vec3) -> Mat4 {
-    let turn = Quat::from_rotation_arc(Vec3::Z, (to - from).normalize());
-    Mat4::from_rotation_translation(turn, from)
+/// -1 for the right arm and 1 for the left one.
+fn side(number: usize) -> f32 {
+    [-1.0, 1.0][number]
+}
+
+/// Both bones of an arm whose wrist is there.
+fn bones(number: usize, wrist: Vec3) -> [Pose; 2] {
+    let mirrored = Vec3::new(side(number), 1.0, 1.0);
+    let shoulder = body().transform_point3(SHOULDER * mirrored);
+    // Beside her the arm lies on the table. In front of her the elbow has to go over the edge and the tray.
+    let beside = (wrist.x / layout::DEALER_HANDS[number].0.x).clamp(0.0, 1.0);
+    let elbow = ELBOW * mirrored + Vec3::Y * ELBOW_UP * (1.0 - beside);
+    bend_arm(shoulder, wrist, [UPPER_ARM, FOREARM], elbow)
+}
+
+/// Where a joint is while her wrists are there.
+fn place_of(joint: Joint, wrists: [Pose; 2]) -> Mat4 {
+    match joint {
+        Joint::Body => body(),
+        // She leans forward with the body, but holds the head upright.
+        Joint::Head => {
+            let turn = Quat::from_rotation_y(HEAD_TURN);
+            Mat4::from_rotation_translation(turn, body().transform_point3(HEAD))
+        }
+        Joint::Shoulder(number) => bones(number, wrists[number].position)[0].matrix(),
+        Joint::Elbow(number) => bones(number, wrists[number].position)[1].matrix(),
+        Joint::Wrist(number) => wrists[number].matrix(),
+    }
 }
 
 /// Half the width and half the depth of the body at this height.
@@ -271,26 +305,13 @@ fn folds(away: f32, deep: f32, narrow: f32) -> f32 {
     deep * (away * narrow).sin() * (-away * narrow / 10.0).exp()
 }
 
-/// The place of a hand: 0 is the right one, 1 the left one.
-fn at_wrist(number: usize) -> Mat4 {
-    let (wrist, turn) = layout::DEALER_HANDS[number];
-    let turned = Quat::from_rotation_y(turn) * Quat::from_rotation_x(HAND_DOWN);
-    Mat4::from_rotation_translation(turned, wrist)
-}
-
 /// One arm with its glove and its jewelry. The left one (1) is the one beside the shoe.
 fn arm(number: usize) -> Vec<Part> {
-    let side = [-1.0, 1.0][number];
-    let shoulder = body().transform_point3(SHOULDER * Vec3::new(side, 1.0, 1.0));
-    let elbow = ELBOWS[number];
-    let (wrist, _) = layout::DEALER_HANDS[number];
-    let upper_arm = towards(shoulder, elbow);
-    let forearm = towards(elbow, wrist);
-
+    let (upper_arm, forearm) = (Joint::Shoulder(number), Joint::Elbow(number));
     let upper = |point: Vec3| stick(point, Vec3::ZERO, Vec3::Z * UPPER_ARM, [0.0425, 0.031]);
     let room = [Vec3::new(-0.06, -0.06, -0.06), Vec3::new(0.06, 0.06, 0.32)];
     let muscle = Vec3::Z * FOREARM * 0.28;
-    let bangle = |name: &'static str, joint: Mat4, along: f32, reach: f32, thick: f32| {
+    let bangle = |name: &'static str, joint: Joint, along: f32, reach: f32, thick: f32| {
         let wire = once_around(|angle| Vec3::new(angle.cos() * reach, angle.sin() * reach, along));
         jewelry(name, joint, &wire, Vec3::Z, Vec2::splat(thick))
     };
@@ -313,12 +334,12 @@ fn arm(number: usize) -> Vec<Part> {
         part(
             "hand",
             Look::Glove,
-            at_wrist(number),
+            Joint::Wrist(number),
             hand_room,
             0.0042,
             |p| {
                 // Both thumbs point to each other.
-                hand(p.with_x(-side * p.x))
+                hand(p.with_x(-side(number) * p.x))
             },
         ),
     ]
@@ -334,15 +355,27 @@ fn figure() -> Vec<Part> {
         on_skin(angle, NECK + 0.045 - 0.062 * front)
     });
     vec![
-        part("bust", Look::Skin, body(), room, 0.013, bust)
+        part("bust", Look::Skin, Joint::Body, room, 0.013, bust)
             .without(|p| neckline(p).min(arm_hole(p)) - 0.012),
-        part("dress", Look::Dress, body(), room, 0.015, |p| {
+        part("dress", Look::Dress, Joint::Body, room, 0.015, |p| {
             torso(p) - CLOTH
         })
         .without(|p| -neckline(p))
         .without(|p| -arm_hole(p)),
-        jewelry("belt", body(), &belt, Vec3::Y, Vec2::new(0.0075, 0.0022)),
-        jewelry("necklace", body(), &necklace, Vec3::Y, Vec2::splat(0.0018)),
+        jewelry(
+            "belt",
+            Joint::Body,
+            &belt,
+            Vec3::Y,
+            Vec2::new(0.0075, 0.0022),
+        ),
+        jewelry(
+            "necklace",
+            Joint::Body,
+            &necklace,
+            Vec3::Y,
+            Vec2::splat(0.0018),
+        ),
     ]
 }
 
@@ -393,9 +426,7 @@ fn hair(point: Vec3) -> f32 {
 
 /// The head with the hair and a simple face.
 fn head() -> Vec<Part> {
-    // She leans forward with the body, but holds the head upright.
-    let turn = Quat::from_rotation_y(HEAD_TURN);
-    let joint = Mat4::from_rotation_translation(turn, body().transform_point3(HEAD));
+    let joint = Joint::Head;
     let room = [Vec3::new(-0.12, -0.14, -0.15), Vec3::new(0.12, 0.17, 0.13)];
     let mouth = Vec3::new(0.0, -0.047, 0.081);
     let mut parts = vec![
@@ -486,44 +517,105 @@ fn parts() -> Vec<Part> {
         .collect()
 }
 
-/// The lady behind the table.
-pub fn dealer(engine: &mut Engine) -> Vec<Object> {
-    let mut shiny = |color: [u8; 3], shine: Shine| {
-        let texture = engine.solid_texture(color);
-        engine.set_shine(texture, shine);
-        texture
-    };
-    let soft = shiny([255; 3], light::SKIN_SHINE);
-    let satin = shiny([255; 3], light::SATIN_SHINE);
-    let gold = shiny(GOLD, light::GOLD_SHINE);
-    let matte = engine.white();
-    parts()
-        .into_iter()
-        .map(|part| {
+/// The lady behind the table, ready to be drawn.
+pub struct Dealer(Vec<(Joint, Object)>);
+
+impl Dealer {
+    /// Makes all her shapes.
+    pub fn load(engine: &mut Engine) -> Dealer {
+        let mut shiny = |color: [u8; 3], shine: Shine| {
+            let texture = engine.solid_texture(color);
+            engine.set_shine(texture, shine);
+            texture
+        };
+        let soft = shiny([255; 3], light::SKIN_SHINE);
+        let satin = shiny([255; 3], light::SATIN_SHINE);
+        let gold = shiny(GOLD, light::GOLD_SHINE);
+        let matte = engine.white();
+        let object = |(number, part): (usize, Part)| {
             let texture = match part.look {
                 Look::Skin | Look::EyeWhite | Look::Iris | Look::Pupil => soft,
                 Look::Dress | Look::Glove | Look::Hair | Look::Lips => satin,
                 Look::Gold => gold,
                 Look::Lashes => matte,
             };
-            Object {
-                transform: part.joint,
+            let stands_still = matches!(part.joint, Joint::Body | Joint::Head);
+            let object = Object {
+                // So the engine knows how it moved.
+                thing: (!stands_still).then_some(("dealer", number)),
                 ..part.shape.object(engine, part.name, texture)
-            }
+            };
+            (part.joint, object)
+        };
+        Dealer(parts().into_iter().enumerate().map(object).collect())
+    }
+
+    /// The objects of all parts while her wrists are there.
+    pub fn objects(&self, wrists: [Pose; 2]) -> impl Iterator<Item = Object> {
+        self.0.iter().map(move |&(joint, object)| Object {
+            transform: place_of(joint, wrists),
+            ..object
         })
-        .collect()
+    }
+}
+
+/// How far a point is from her hands and forearms while her wrists are there. Less than 0 is inside.
+#[cfg(test)]
+pub fn from_hands(wrists: [Pose; 2], point: Vec3) -> f32 {
+    let distance = |number: usize| {
+        let wrist = wrists[number];
+        let elbow = bones(number, wrist.position)[1].position;
+        let seen = wrist.rotation.inverse() * (point - wrist.position);
+        // The whole hand is closer to the wrist than this. That saves most of the work.
+        let shape = match seen.length() - 0.17 {
+            outside if outside > 0.0 => outside,
+            _ => hand(seen.with_x(-side(number) * seen.x)),
+        };
+        stick(point, elbow, wrist.position, [0.033, 0.024]).min(shape)
+    };
+    distance(0).min(distance(1))
 }
 
 /// True for a point in one of the resting hands or in the forearm behind it.
 #[cfg(test)]
 pub fn hits_a_hand(point: Vec3) -> bool {
-    [0, 1].into_iter().any(|number| {
-        let (wrist, _) = layout::DEALER_HANDS[number];
-        let side = [-1.0, 1.0][number];
-        let seen = at_wrist(number).inverse().transform_point3(point);
-        stick(point, ELBOWS[number], wrist, [0.033, 0.024]).min(hand(seen.with_x(-side * seen.x)))
-            < 0.0
-    })
+    from_hands(Hands::new().wrists(), point) < 0.0
+}
+
+/// Points all over her arms and hands, for tests.
+#[cfg(test)]
+pub struct Skin(Vec<(&'static str, Joint, Vec3)>);
+
+#[cfg(test)]
+impl Skin {
+    pub fn new() -> Skin {
+        let parts = [arm(0), arm(1)].into_iter().flatten();
+        let points = parts.flat_map(|part| {
+            let corners = part.shape.vertices.into_iter().step_by(7);
+            corners.map(move |corner| (part.name, part.joint, corner.position.into()))
+        });
+        Skin(points.collect())
+    }
+
+    /// Where the points are while her wrists are there, and the names of their parts.
+    pub fn points(&self, wrists: [Pose; 2]) -> impl Iterator<Item = (&'static str, Vec3)> {
+        let joints = [0, 1].map(|number| {
+            [
+                Joint::Shoulder(number),
+                Joint::Elbow(number),
+                Joint::Wrist(number),
+            ]
+            .map(|joint| (joint, place_of(joint, wrists)))
+        });
+        self.0.iter().map(move |&(name, joint, point)| {
+            let (_, place) = joints
+                .iter()
+                .flatten()
+                .find(|(other, _)| *other == joint)
+                .unwrap();
+            (name, place.transform_point3(point))
+        })
+    }
 }
 
 #[cfg(test)]
@@ -532,10 +624,11 @@ mod tests {
     use crate::chip_tray;
     use crate::dealing_shoe::{hits_the_holder, hits_the_shoe};
 
-    /// The corners of a part, where they are at the table.
-    fn places(part: &Part) -> impl Iterator<Item = Vec3> {
+    /// The corners of a part, where they are at the table while her wrists are there.
+    fn places(part: &Part, wrists: [Pose; 2]) -> impl Iterator<Item = Vec3> {
+        let place = place_of(part.joint, wrists);
         let corners = part.shape.vertices.iter();
-        corners.map(|corner| part.joint.transform_point3(corner.position.into()))
+        corners.map(move |corner| place.transform_point3(corner.position.into()))
     }
 
     #[test]
@@ -547,12 +640,14 @@ mod tests {
     }
 
     #[test]
-    fn the_arms_are_as_long_as_their_bones() {
-        for (number, side) in [-1.0, 1.0].into_iter().enumerate() {
-            let shoulder = body().transform_point3(SHOULDER * Vec3::new(side, 1.0, 1.0));
-            let (elbow, (wrist, _)) = (ELBOWS[number], layout::DEALER_HANDS[number]);
-            assert!((shoulder.distance(elbow) - UPPER_ARM).abs() < 0.001);
-            assert!((elbow.distance(wrist) - FOREARM).abs() < 0.001);
+    fn a_resting_arm_reaches_its_hand_with_a_bent_elbow() {
+        for (number, (wrist, _)) in layout::DEALER_HANDS.into_iter().enumerate() {
+            let [upper, fore] = bones(number, wrist);
+            let end = fore.position + fore.rotation * Vec3::Z * FOREARM;
+            assert!(end.distance(wrist) < 1e-4, "{end}");
+            // The elbow is beside her, behind the edge of the table and above it.
+            assert!(fore.position.x * side(number) > upper.position.x * side(number) + 0.1);
+            assert!(fore.position.z < layout::CLOTH_BACK && fore.position.y > 0.1);
         }
     }
 
@@ -562,7 +657,7 @@ mod tests {
             let middle = layout::under_hand(hand);
             let parts = arm(number);
             let part = parts.iter().find(|part| part.name == "hand").unwrap();
-            for place in places(part) {
+            for place in places(part, Hands::new().wrists()) {
                 let seen = Quat::from_rotation_y(-hand.1) * (place - middle);
                 assert!(seen.x.abs() < HAND.x / 2.0, "{seen}");
                 assert!(seen.z.abs() < HAND.y / 2.0, "{seen}");
@@ -573,14 +668,17 @@ mod tests {
 
     #[test]
     fn the_hands_rest_on_the_table_and_touch_nothing_there() {
+        let wrists = Hands::new().wrists();
         for part in parts() {
-            let lowest = places(&part).map(|place| place.y).fold(1.0, f32::min);
+            let lowest = places(&part, wrists)
+                .map(|place| place.y)
+                .fold(1.0, f32::min);
             if part.name == "hand" {
                 assert!((0.0..0.004).contains(&lowest), "{lowest}");
             }
             // Deeper down the engine doesn't know shadows.
             assert!(lowest > -0.2, "{}: {lowest}", part.name);
-            for place in places(&part) {
+            for place in places(&part, wrists) {
                 let hit = chip_tray::hits(place) || hits_the_shoe(place) || hits_the_holder(place);
                 assert!(!hit, "{}: {place}", part.name);
                 let at_the_board =

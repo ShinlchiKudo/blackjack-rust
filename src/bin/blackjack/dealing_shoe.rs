@@ -39,6 +39,7 @@ const AIR: f32 = 0.001;                             // A card on its way out sta
 const OUT: f32 = cards::WIDTH + 0.004;              // How far it slides until it is completely outside.
 const STEPS: usize = 12;                            // Ways are made of this many short straight pieces.
 const BEND: f32 = 0.06;                             // How far a curve goes straight ahead at first.
+const TURNED: f32 = 0.14;                           // So far from the gap a new card has turned over.
 const RISE: f32 = 0.10;                             // A pile this far above its place in the shoe is clear of the walls.
 const SINGLES: usize = 16;                          // So many single cards differ, so a pile of them shows no pattern.
 
@@ -258,7 +259,7 @@ pub fn moved(object: Object, by: Mat4) -> Object {
 }
 
 /// Where the shoe stands. Its opening points to the middle of the table.
-fn shoe() -> Pose {
+pub fn shoe() -> Pose {
     Pose::at(layout::SHOE).turned(Quat::from_rotation_y(layout::SHOE_TURN))
 }
 
@@ -319,11 +320,11 @@ pub fn above_the_shoe() -> Vec3 {
     shoe().rotation * Vec3::new(0.0, up.y, up.x)
 }
 
-/// A soft curve between two poses. It leaves in the direction of `bend` and arrives from there,
-/// but never gets quite as far.
-fn curve(from: Pose, bend: Vec3, to: Pose) -> Vec<Pose> {
+/// A soft curve between two poses, made of `steps` pieces. It leaves in the direction of `bend` and
+/// arrives from there, but never gets quite as far.
+fn curve(from: Pose, bend: Vec3, to: Pose, steps: usize) -> Vec<Pose> {
     let pose = |number: usize| {
-        let part = number as f32 / STEPS as f32;
+        let part = number as f32 / steps as f32;
         let leaving = from.position.lerp(bend, part);
         let arriving = bend.lerp(to.position, part);
         Pose {
@@ -331,16 +332,32 @@ fn curve(from: Pose, bend: Vec3, to: Pose) -> Vec<Pose> {
             ..Pose::between(from, to, part)
         }
     };
-    (1..=STEPS).map(pose).collect()
+    (1..=steps).map(pose).collect()
 }
 
-/// The way of a new card: through the gap, a bit straight ahead, and in a curve to its place.
-pub fn way_out(to: Pose) -> Vec<Pose> {
-    let mut way = through_the_gap();
-    let outside = way[STEPS];
+/// The way of a new card: through the gap, a bit straight ahead, and in a curve to its place. `to` is
+/// how it would lie there face up. It comes out face down. If it `turns`, the edge that leaves the shoe
+/// last goes up and forward, and after `TURNED` meters the card is face up.
+pub fn way_out(to: Pose, turns: bool) -> Vec<Pose> {
+    let gap = through_the_gap();
+    let outside = gap[STEPS];
     let ahead = shoe().rotation * Vec3::Z;
-    way.extend(curve(outside, outside.position + ahead * BEND, to));
-    way
+    let curve = curve(outside, outside.position + ahead * BEND, to, 4 * STEPS);
+    let (mut here, mut gone) = (outside.position, 0.0);
+    let on_the_table = curve.into_iter().map(|pose| {
+        gone += here.distance(pose.position);
+        here = pose.position;
+        let part = if turns { (gone / TURNED).min(1.0) } else { 0.0 };
+        // Upright it stands on its lower edge, so its middle is half its width higher.
+        let higher = cards::WIDTH / 2.0 * (PI * part).sin();
+        let turn = cards::face_down().slerp(Quat::IDENTITY, part);
+        Pose {
+            position: pose.position + Vec3::Y * higher,
+            ..pose.turned(turn)
+        }
+    });
+    let in_the_gap = gap.iter().map(|pose| pose.turned(cards::face_down()));
+    in_the_gap.chain(on_the_table).collect()
 }
 
 /// The way back into the shoe, from the place in front of the gap to the first place in the shoe.
@@ -356,7 +373,7 @@ pub fn way_into_the_holder(from: Pose, to: Pose) -> Vec<Pose> {
         position: to.position + Vec3::Z * (HOLDER.y + cards::LENGTH) / 2.0,
         ..to
     };
-    curve(from, before.position + Vec3::Z * BEND, before)
+    curve(from, before.position + Vec3::Z * BEND, before, STEPS)
 }
 
 /// How many cards the shoe and the holder show right now.
@@ -628,9 +645,11 @@ mod tests {
             assert!(a.rotation.angle_between(b.rotation) < 1e-2, "{a:?} {b:?}");
         };
         let place = Pose::at(layout::player_card(1, 0, 0));
-        let out = way_out(place);
-        close(out[0], first_card());
-        close(out[out.len() - 1], place);
+        for (turns, lies) in [(true, place), (false, place.turned(cards::face_down()))] {
+            let out = way_out(place, turns);
+            close(out[0], first_card().turned(cards::face_down()));
+            close(out[out.len() - 1], lies);
+        }
         let back = way_back();
         close(back[back.len() - 1], first_card());
         // In front of the holder a card is completely outside, and straight already.

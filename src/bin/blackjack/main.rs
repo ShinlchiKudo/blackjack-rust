@@ -46,6 +46,7 @@ use chip_tray::ChipTray;
 use chips::special::Ready;
 use chips::{Chips, Target};
 use credits::Credits;
+use dealer::Dealer;
 use dealing_shoe::DealingShoe;
 use hud::{Click, Hud, Look, Place};
 use intro::Intro;
@@ -170,8 +171,8 @@ struct BlackjackGame {
     chip_table: u32,
     /// The table and the oval on it; they never change.
     furniture: Vec<Object>,
-    /// The lady behind the table. She doesn't move yet.
-    dealer: Vec<Object>,
+    /// The lady behind the table.
+    dealer: Dealer,
     /// The shoe and the holder for the used cards.
     dealing_shoe: DealingShoe,
     /// The dealer's chips.
@@ -226,7 +227,7 @@ impl Game for BlackjackGame {
         let chips = Chips::load(engine);
         let wood = furniture::wood(engine);
         let furniture = layout::furniture(engine, wood);
-        let dealer = dealer::dealer(engine);
+        let dealer = Dealer::load(engine);
         let dealing_shoe = DealingShoe::load(engine, wood);
         let chip_tray = ChipTray::load(engine, wood, &chips);
         let sign = BetSign::load(engine);
@@ -999,7 +1000,8 @@ impl BlackjackGame {
         engine
             .objects
             .extend(self.chip_tray.objects(&self.chips, &self.playback.rows));
-        engine.objects.extend_from_slice(&self.dealer);
+        let wrists = self.playback.table_cards.dealer.wrists();
+        engine.objects.extend(self.dealer.objects(wrists));
         engine.objects.extend_from_slice(&self.furniture);
         // Every card where it is right now, on its place or on its way.
         let table_cards = &self.playback.table_cards;

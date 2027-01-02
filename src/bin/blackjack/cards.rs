@@ -3,7 +3,7 @@
 use std::f32::consts::PI;
 
 use blackjack::card::{Card, Rank, Suit};
-use loadoutlab_engine::glam::Mat4;
+use loadoutlab_engine::glam::{Mat4, Quat};
 use loadoutlab_engine::{Engine, MeshId, Object, TextureId, Thing};
 
 use crate::assets;
@@ -75,6 +75,12 @@ impl Cards {
         // The same order as in `load`: all ranks of the first suit, then the next suit.
         self.faces[card.suit as usize * Rank::ALL.len() + card.rank as usize]
     }
+}
+
+/// The turn of a card that lies face down. It is a hair less than half a turn, so it is clear which way
+/// the card takes when it turns over: its right edge goes up and to the left, seen from behind the card.
+pub fn face_down() -> Quat {
+    Quat::from_rotation_z(0.001 - PI)
 }
 
 /// `place`, turned over: half a turn around the card's long side (the z axis).

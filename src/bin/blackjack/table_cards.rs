@@ -2,26 +2,28 @@
 //!
 //! The rules only say which cards a hand holds. Here every card is a thing of its own with a
 //! place and a `Mover`, so it can slide out of the shoe, turn over, move aside at a split and
-//! go to the discard pile. New cards come one after the other, like from a dealer's hand.
+//! go to the discard pile. New cards come one after the other, and a hand of the dealer is there for
+//! every one of them: it pushes the card out of the shoe and turns it over on the way.
 
 use std::collections::VecDeque;
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::FRAC_PI_2;
 
 use blackjack::card::{Card, Rank, Suit};
 use blackjack::shoe::Shoe;
 use loadoutlab_engine::glam::Quat;
 use loadoutlab_engine::{Move, Mover, Object, Pose};
 
-use crate::cards::{self, Cards};
+use crate::cards::{self, Cards, face_down};
+use crate::dealer::Hands;
 use crate::dealing_shoe::Stock;
 use crate::shuffling::Shuffling;
 use crate::{dealing_shoe, layout};
 
-/// Seconds for a card to slide out of the shoe and to its place.
-const SLIDE: f32 = 0.45;
+/// Seconds for a card to slide out of the shoe and to its place. On the way it turns over.
+const SLIDE: f32 = 0.62;
 
-/// Seconds for a card to turn over.
-const FLIP: f32 = 0.15;
+/// Seconds for the hole card to turn over.
+const FLIP: f32 = 0.28;
 
 /// Seconds for the hands to move apart after a split.
 pub(crate) const REARRANGE: f32 = 0.3;
@@ -70,7 +72,7 @@ struct TableCard {
 
 /// What a card does when its turn comes.
 enum Step {
-    /// A new card slides out of the shoe to `place`; there it turns face up if `face_up`.
+    /// A new card slides out of the shoe to `place`; in front of the shoe it turns face up if `face_up`.
     Deal {
         card: Card,
         place: Place,
@@ -79,6 +81,15 @@ enum Step {
     },
     /// The card at this place turns face up where it lies.
     Flip(Place),
+}
+
+/// The card a hand of the dealer is at.
+#[derive(Clone, Copy)]
+enum Held {
+    /// The newest card, in the left hand.
+    New,
+    /// The one at this place, in the right hand.
+    Turning(Place),
 }
 
 /// All cards on the table, and the ones still waiting for their turn.
@@ -91,6 +102,10 @@ pub struct TableCards {
     waiting: VecDeque<Step>,
     /// How many cards were dealt so far.
     dealt: usize,
+    /// The hands of the dealer.
+    pub dealer: Hands,
+    /// What one of them holds.
+    held: Option<Held>,
     /// How many cards the shoe and the holder show. A card counts there while it isn't here.
     pub stock: Stock,
     /// The cards that are being shuffled, or on their way from the holder back into the shoe.
@@ -105,13 +120,15 @@ impl TableCards {
             hands: 1,
             waiting: VecDeque::new(),
             dealt: 0,
+            dealer: Hands::new(),
+            held: None,
             stock: Stock::default(),
             shuffling: None,
         }
     }
 
-    /// A new card from the shoe for `place`. It lands face down and turns face up there if
-    /// `face_up`; a `sideways` card lies across its hand.
+    /// A new card from the shoe for `place`. The dealer turns it over at the shoe if `face_up`; a
+    /// `sideways` card lies across its hand.
     pub fn deal(&mut self, card: Card, place: Place, face_up: bool, sideways: bool) {
         self.waiting.push_back(Step::Deal {
             card,
@@ -177,6 +194,9 @@ impl TableCards {
             .map(|pose| pose.turned(face_down()))
             .collect();
         let first = way.pop().expect("the way has several poses");
+        // They go in where the left hand of the dealer waits for the next card.
+        self.held = None;
+        self.dealer.let_go();
         for card in &mut self.cards {
             card.place = Place::Shoe;
             card.mover.push(Move::to(way[0], COLLECT).lifted(COLLECT_LIFT));
@@ -261,17 +281,20 @@ impl TableCards {
         }
     }
 
-    /// Lets time pass. The next step starts once every card lies still.
+    /// Lets time pass. The next step starts once every card lies still and the hand for it is there.
     pub fn update(&mut self, seconds: f32) {
         for card in &mut self.cards {
             card.mover.update(seconds);
         }
+        self.dealer.update(seconds);
+        self.guide_the_hand();
         if let Some(shuffling) = &mut self.shuffling
             && !shuffling.update(seconds)
         {
             self.end_shuffling();
         }
         while !self.is_under_way()
+            && self.hand_is_there()
             && let Some(step) = self.waiting.pop_front()
         {
             self.start(step);
@@ -279,7 +302,42 @@ impl TableCards {
         self.put_away();
     }
 
-    /// Every card goes straight to where it is going, the waiting ones too.
+    /// Sends the hand for the next step on its way. True once it is there.
+    fn hand_is_there(&mut self) -> bool {
+        match self.waiting.front() {
+            Some(Step::Deal { .. }) => self.dealer.reach_the_shoe(),
+            Some(&Step::Flip(place)) => {
+                let card = self.cards.iter().find(|card| card.place == place);
+                card.is_none_or(|card| self.dealer.reach_the_card(card.mover.pose()))
+            }
+            None => true,
+        }
+    }
+
+    /// The hand at a card goes along with it until it lets go.
+    fn guide_the_hand(&mut self) {
+        let holds = match self.held {
+            Some(Held::New) => {
+                let card = self.cards.last().map(|card| &card.mover);
+                card.is_some_and(|card| self.dealer.push(card.pose(), card.is_moving()))
+            }
+            Some(Held::Turning(place)) => {
+                let card = self.cards.iter().find(|card| card.place == place);
+                card.is_some_and(|card| {
+                    let moves = card.mover.is_moving();
+                    self.dealer.turn_over(card.mover.pose(), moves);
+                    moves
+                })
+            }
+            None => false,
+        };
+        if !holds {
+            self.held = None;
+        }
+    }
+
+    /// Every card goes straight to where it is going, the waiting ones too. The hands of the dealer don't
+    /// jump: they go back to rest, and nobody waits for them.
     pub fn finish(&mut self) {
         self.end_shuffling();
         loop {
@@ -291,6 +349,8 @@ impl TableCards {
                 None => break,
             }
         }
+        self.held = None;
+        self.dealer.let_go();
         self.put_away();
     }
 
@@ -316,15 +376,10 @@ impl TableCards {
             } => {
                 let start = dealing_shoe::first_card().turned(face_down());
                 let mut mover = Mover::new(start);
-                let up = self.pose(place, sideways, true);
-                let way = dealing_shoe::way_out(up)
-                    .into_iter()
-                    .map(|pose| pose.turned(face_down()));
-                let landed = self.pose(place, sideways, false);
-                mover.push(Move::to(landed, SLIDE).through(way.collect()));
-                if face_up {
-                    mover.push(Move::to(up, FLIP).lifted(FLIP_LIFT));
-                }
+                let way = dealing_shoe::way_out(self.pose(place, sideways, true), face_up);
+                let lies = self.pose(place, sideways, face_up);
+                mover.push(Move::to(lies, SLIDE).through(way));
+                self.held = Some(Held::New);
                 self.dealt += 1;
                 self.stock.left = self.stock.left.saturating_sub(1);
                 self.cards.push(TableCard {
@@ -343,6 +398,7 @@ impl TableCards {
                 self.cards[index]
                     .mover
                     .push(Move::to(up, FLIP).lifted(FLIP_LIFT));
+                self.held = Some(Held::Turning(place));
             }
         }
     }
@@ -367,11 +423,6 @@ impl TableCards {
     }
 }
 
-/// A card lying face down: half a turn around its long side, as in `cards.rs`.
-fn face_down() -> Quat {
-    Quat::from_rotation_z(PI)
-}
-
 #[cfg(test)]
 use loadoutlab_engine::glam;
 
@@ -387,7 +438,8 @@ impl TableCards {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{chip_tray, dealer};
+    use crate::chip_tray;
+    use crate::dealer::{self, Skin};
     use loadoutlab_engine::glam::Vec3;
 
     /// Many points of a card.
@@ -503,6 +555,153 @@ mod tests {
         }
     }
 
+    const TWO: Card = Card {
+        rank: Rank::Two,
+        suit: Suit::Clubs,
+    };
+
+    /// A new round: two cards for the player and two for the dealer, the last one face down.
+    fn new_round() -> TableCards {
+        let mut table = TableCards::new();
+        for index in 0..2 {
+            table.deal(TWO, Place::Player { hand: 0, index }, true, false);
+            table.deal(TWO, Place::Dealer(index), index == 0, false);
+        }
+        table
+    }
+
+    /// Lets time pass until `done`. On the way the hands of the dealer go through nothing.
+    fn watch_the_hands(table: &mut TableCards, skin: &Skin, done: impl Fn(&TableCards) -> bool) {
+        for step in 0.. {
+            if done(table) {
+                break;
+            }
+            assert!(step < 1000, "it never ends");
+            table.update(0.02);
+            let wrists = table.dealer.wrists();
+            for (part, point) in skin.points(wrists) {
+                assert!(point.y > 0.0, "{part}: {point} is below the table");
+                assert!(!chip_tray::hits(point), "{part}: {point} in the tray");
+                assert!(!dealing_shoe::hits_the_shoe(point), "{part}: {point}");
+                assert!(!dealing_shoe::hits_the_holder(point), "{part}: {point}");
+            }
+            for card in &table.cards {
+                for point in points(card.mover.pose()) {
+                    assert!(point.y > 0.0, "{:?}: {point}", card.place);
+                    // A glove is soft: two millimeters can't be seen.
+                    let far = dealer::from_hands(wrists, point);
+                    assert!(far > -0.002, "{:?}: {point}, {far}", card.place);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_hands_go_through_nothing_while_they_deal_to_the_player() {
+        let skin = Skin::new();
+        let mut table = new_round();
+        table.hands = 4;
+        for (hand, index) in [(0, 2), (1, 0), (1, 4), (3, 2)] {
+            // The third card can be the one of a double.
+            table.deal(TWO, Place::Player { hand, index }, true, index == 2);
+        }
+        let rest = Hands::new().wrists();
+        watch_the_hands(&mut table, &skin, |table| {
+            !table.is_moving() && table.dealer.wrists() == rest
+        });
+    }
+
+    #[test]
+    fn the_hands_go_through_nothing_while_the_dealer_plays() {
+        let skin = Skin::new();
+        let mut table = new_round();
+        table.finish();
+        table.flip(Place::Dealer(1));
+        for index in [2, 3, 6, 11] {
+            table.deal(TWO, Place::Dealer(index), true, false);
+        }
+        let rest = Hands::new().wrists();
+        watch_the_hands(&mut table, &skin, |table| {
+            !table.is_moving() && table.dealer.wrists() == rest
+        });
+        assert!(!table.shows_its_back(Place::Dealer(1)));
+    }
+
+    #[test]
+    fn the_hands_are_gone_before_cards_come_back_into_the_shoe() {
+        let skin = Skin::new();
+        // The player can leave at any time.
+        for start in (0..30).map(|number| number as f32 * 0.1) {
+            let mut table = new_round();
+            table.update(0.01);
+            watch_for(&mut table, start);
+            table.back_into_the_shoe(&Shoe::new());
+            watch_the_hands(&mut table, &skin, |table| table.cards.is_empty());
+        }
+    }
+
+    /// Lets so many seconds pass.
+    fn watch_for(table: &mut TableCards, seconds: f32) {
+        for _ in 0..(seconds * 100.0).round() as usize {
+            table.update(0.01);
+        }
+    }
+
+    #[test]
+    fn the_first_four_cards_take_less_than_three_seconds() {
+        let mut table = new_round();
+        let mut time = 0.0;
+        while table.is_moving() {
+            table.update(0.01);
+            time += 0.01;
+        }
+        assert!((2.5..3.0).contains(&time), "{time}");
+        // Only the hole card is face down.
+        let places =
+            (0..2).flat_map(|index| [Place::Player { hand: 0, index }, Place::Dealer(index)]);
+        let down: Vec<bool> = places.map(|place| table.shows_its_back(place)).collect();
+        assert_eq!(down, [false, false, false, true]);
+    }
+
+    #[test]
+    fn the_hands_never_jump() {
+        let mut table = new_round();
+        table.flip(Place::Dealer(1));
+        table.deal(TWO, Place::Dealer(2), true, false);
+        let mut old = table.dealer.wrists();
+        for step in 0..3000 {
+            table.update(0.002);
+            // A click in the middle of a movement: the cards lie there at once, and only they.
+            if step == 1900 {
+                assert!(table.is_moving());
+                table.finish();
+                assert!(!table.is_moving());
+            }
+            let new = table.dealer.wrists();
+            for (old, new) in old.iter().zip(new) {
+                // At most four meters per second.
+                let way = old.position.distance(new.position);
+                assert!(way < 0.008, "{way} at {}", step as f32 * 0.002);
+                assert!(old.rotation.angle_between(new.rotation) < 0.06);
+            }
+            old = new;
+        }
+        assert_eq!(old, Hands::new().wrists());
+    }
+
+    #[test]
+    fn the_hand_does_not_follow_a_card_after_a_slow_frame() {
+        for seconds in [0.1, 0.2, 0.3] {
+            let mut table = new_round();
+            while table.is_moving() {
+                table.update(seconds);
+                // To the player it could only jump.
+                let [_, left] = table.dealer.wrists();
+                assert!(left.position.distance(layout::SHOE) < 0.25, "{seconds}");
+            }
+        }
+    }
+
     #[test]
     fn shuffled_cards_count_once_they_are_in_the_shoe() {
         let shoe = Shoe::new();
@@ -521,6 +720,9 @@ mod tests {
         assert!(table.shuffling.is_some());
         table.update(5.0);
         assert!(table.shuffling.is_none());
+        assert_eq!((table.stock.left, table.stock.used), (312, 0));
+        // The dealer reaches for it first.
+        table.update(0.3);
         assert_eq!((table.stock.left, table.stock.used), (311, 0));
         assert_eq!(table.stock.cut, shoe.cut());
         // Skipping it ends in the same place.
@@ -538,8 +740,11 @@ mod tests {
         table.count(&shoe);
         assert_eq!((table.stock.left, table.stock.used), (312, 0));
         table.deal_decoration();
-        // The second card waits in the shoe until the first one lies on the table.
+        // The dealer reaches for the first card.
         table.update(0.0);
+        assert_eq!(table.stock.left, 312);
+        // The second card waits in the shoe until the first one lies on the table.
+        table.update(0.3);
         assert_eq!(table.stock.left, 311);
         table.finish();
         assert_eq!(table.stock.left, 310);

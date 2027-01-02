@@ -358,7 +358,7 @@ impl Playback {
         }
         self.move_things(seconds, self.speed);
         self.pause = (self.pause - seconds * self.speed).max(0.0);
-        while self.pause == 0.0 && !self.table_cards.is_moving() {
+        while self.pause == 0.0 && !self.table_cards.is_moving() && !self.tray_is_covered() {
             // The cards of the event have landed: now its texts.
             if let Some(event) = self.moving.take() {
                 self.pause = pause_after(&event, self.waiting.front());
@@ -374,6 +374,17 @@ impl Playback {
         if !self.is_running() {
             self.catch_up(rules);
         }
+    }
+
+    /// True while the chips of a settled hand can't come yet, because the hand of the dealer is still
+    /// over the tray. It has just turned over the hole card.
+    fn tray_is_covered(&self) -> bool {
+        let next = self.moving.as_ref().or(self.waiting.front());
+        let settles = matches!(
+            next,
+            Some(Event::HandSettled { .. } | Event::BlackjackSettled { .. })
+        );
+        settles && self.table_cards.dealer.cover_the_tray()
     }
 
     /// Shows everything that is left at once: the cards jump to their places, the numbers
@@ -760,7 +771,9 @@ mod tests {
     use super::*;
     use blackjack::card::{Card, Rank, Suit};
     use blackjack::rules::Action;
+    use std::f32::consts::TAU;
 
+    use crate::dealer;
     use crate::keys::Keys;
     use crate::settings::Language;
 
@@ -958,6 +971,67 @@ mod tests {
         assert!(!playback.words_are_read());
         playback.update(WORD_TIME - 1.0, &rules, &texts);
         assert!(playback.words_are_read());
+    }
+
+    #[test]
+    fn the_hand_of_the_dealer_is_gone_before_the_chips_come() {
+        // The five colors and the gold chip of an all-in, each with and without a Blackjack.
+        for (color, with_blackjack) in (0..6).flat_map(|color| [(color, false), (color, true)]) {
+            let (mut rules, texts, mut playback) = table_with_a_bet();
+            playback.stakes.finish();
+            playback.color = color;
+            if color == 5 {
+                playback.stakes.take(0);
+                playback.gold.place(100);
+            }
+            // The dealer has two cards, and the second one is face down.
+            rules.apply(Action::Bet(1)).expect("a bet");
+            let dealer = hands(&["82"]).remove(0);
+            for (index, &card) in dealer.cards().iter().enumerate() {
+                let place = Place::Dealer(index);
+                playback.table_cards.deal(card, place, index == 0, false);
+            }
+            playback.table_cards.finish();
+            let (bet, payout) = (100, 200);
+            playback.play(if with_blackjack {
+                let outcome = Outcome::Blackjack;
+                vec![Event::BlackjackSettled {
+                    outcome,
+                    bet,
+                    payout,
+                    dealer,
+                }]
+            } else {
+                let (hand, of, outcome) = (0, 1, Outcome::Win);
+                let settled = Event::HandSettled {
+                    hand,
+                    of,
+                    outcome,
+                    bet,
+                    payout,
+                };
+                vec![Event::DealerReveals { dealer }, settled]
+            });
+            let (mut time, mut paid) = (0.0, None);
+            while playback.is_running() {
+                playback.update(0.01, &rules, &texts);
+                time += 0.01;
+                let settled = playback.settled.iter().chain(playback.gold.settled());
+                let wrists = playback.table_cards.dealer.wrists();
+                for chip in settled.filter(|chip| chip.paid.is_some()) {
+                    paid = paid.or(Some(time));
+                    let Some(pose) = chip.pose() else { continue };
+                    for angle in (0..12).map(|number| number as f32 / 12.0 * TAU) {
+                        let edge = Vec3::new(angle.cos(), 0.0, angle.sin()) * 0.02;
+                        let point = pose.position + pose.rotation * edge;
+                        let far = dealer::from_hands(wrists, point);
+                        assert!(far > 0.0, "{color}, {with_blackjack}: {point} at {time}");
+                    }
+                }
+            }
+            // It only waits until the hand is gone.
+            assert!(paid.is_some_and(|paid| paid < 0.9), "{paid:?}");
+        }
     }
 
     /// A table with as many hands as there are payouts, and with their results still to come: every
