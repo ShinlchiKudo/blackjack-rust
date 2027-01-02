@@ -125,6 +125,8 @@ The graphic program has a few files of its own in `src/bin/blackjack/`:
 | `hud/raised.rs` | The green, red and brown buttons that look 3D |
 | `hud/settings_view.rs` | How the settings look: rows, arrows and the sliders |
 | `layout.rs` | Where the cards, the chips, the shoe and the discard pile lie, how big the cloth is, and where the player sees it from |
+| `dealer.rs` | The lady behind the table: her dress, gloves, jewelry and face |
+| `dealer/clay.rs` | Soft round shapes that melt together, and the triangles on their surface |
 | `furniture.rs` | The table itself: cloth, leather rim, wooden frame and golden print |
 | `room.rs` | The casino around the table: the carpet, and the round wall with the picture of the hall |
 | `light.rs` | The casino lamp with its shadows, and how gold, wood and chips shine |
@@ -153,7 +155,7 @@ The card images in `assets/cards/` are made with AI: the parts (suit symbols, fa
 ## What's next
 
 - Check the lettering at small window sizes
-- The rest of the look: the dealer
+- The rest of the look: the dealer gets a real model and moves
 - Testing the finished downloads on Windows
 - More card games on the same engine, starting with Solitaire
 
@@ -179,6 +181,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 ### Unreleased
 
 - The table stands in a casino now: a dark red carpet around it, and behind the main menu a big hall with lamps, tables and slot machines.
+- A dealer stands behind the table: a lady in a black evening dress with long ivory gloves. For now she is made of simple shapes and doesn't move. The main menu shows the table from farther back, so all of her is in the picture.
 - The king, the queen and the jack have new pictures. The figures look out of the gold frame at the top, and the suit is only in the corners of the card.
 - Spades, hearts, diamonds and clubs have an engraved pattern on all cards.
 - The shoe is a transparent dealing shoe now, and the used cards lie in a transparent holder. Both show how many cards there really are, and a yellow cut card shows when the shoe will be shuffled.

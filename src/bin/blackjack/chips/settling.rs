@@ -183,7 +183,7 @@ mod tests {
     use crate::chips::{GOLD, HEIGHT, PURPLE, RADIUS, amounts, stakes};
     use crate::dealing_shoe::{hits_the_holder, hits_the_shoe};
     use crate::furniture::clears_rim;
-    use crate::{chip_tray, sign};
+    use crate::{chip_tray, dealer, sign};
     use blackjack::payout::{Outcome, payout};
     use loadoutlab_engine::glam::Vec2;
 
@@ -421,6 +421,7 @@ mod tests {
             (in_sign, "sign"),
             (hits_the_shoe(point), "shoe"),
             (hits_the_holder(point), "holder"),
+            (dealer::hits_a_hand(point), "hand of the dealer"),
             (chip_tray::is_inside(point, rows), "tray"),
         ]
         .into_iter()

@@ -11,6 +11,7 @@ mod cards;
 mod chip_tray;
 mod chips;
 mod credits;
+mod dealer;
 mod dealing_shoe;
 mod furniture;
 mod hud;
@@ -169,6 +170,8 @@ struct BlackjackGame {
     chip_table: u32,
     /// The table and the oval on it; they never change.
     furniture: Vec<Object>,
+    /// The lady behind the table. She doesn't move yet.
+    dealer: Vec<Object>,
     /// The shoe and the holder for the used cards.
     dealing_shoe: DealingShoe,
     /// The dealer's chips.
@@ -223,6 +226,7 @@ impl Game for BlackjackGame {
         let chips = Chips::load(engine);
         let wood = furniture::wood(engine);
         let furniture = layout::furniture(engine, wood);
+        let dealer = dealer::dealer(engine);
         let dealing_shoe = DealingShoe::load(engine, wood);
         let chip_tray = ChipTray::load(engine, wood, &chips);
         let sign = BetSign::load(engine);
@@ -246,6 +250,7 @@ impl Game for BlackjackGame {
             chips,
             chip_table: 1,
             furniture,
+            dealer,
             dealing_shoe,
             chip_tray,
             sign,
@@ -989,10 +994,12 @@ impl BlackjackGame {
     /// and the buttons; the button under the mouse lights up.
     fn show(&mut self, engine: &mut Engine, seconds: f32) {
         engine.objects.clear();
-        // Before the table: what lies hidden below the tray then costs almost no time.
+        // Before the table: what lies hidden below the tray and behind the dealer then costs almost
+        // no time.
         engine
             .objects
             .extend(self.chip_tray.objects(&self.chips, &self.playback.rows));
+        engine.objects.extend_from_slice(&self.dealer);
         engine.objects.extend_from_slice(&self.furniture);
         // Every card where it is right now, on its place or on its way.
         let table_cards = &self.playback.table_cards;

@@ -9,6 +9,7 @@ use loadoutlab_engine::{Engine, Object, TextureId};
 use crate::assets;
 use crate::cards;
 use crate::chip_tray;
+use crate::dealer::{HAND, HAND_HEIGHT};
 use crate::dealing_shoe::{self, HOLDER_HEIGHT, SHOE_HEIGHT};
 use crate::furniture;
 use crate::light;
@@ -22,12 +23,13 @@ pub const CAMERA_EYE: Vec3 = Vec3::new(0.0, 0.62, 0.52);
 /// The point the player looks at: just before the middle of the table.
 pub const CAMERA_TARGET: Vec3 = Vec3::new(0.0, 0.0, 0.02);
 
-/// Where the main menu sees the table from: beside the seat, lower and farther to the side.
-pub const MENU_EYE: Vec3 = Vec3::new(0.35, 0.45, 0.60);
+/// Where the main menu sees the table from: beside the seat, lower and farther away, so the whole
+/// dealer is in the picture.
+pub const MENU_EYE: Vec3 = Vec3::new(0.38, 0.50, 0.85);
 
-/// The point the main menu looks at. It lies left of the cards and chips, so they are on the
-/// right of the picture, beside the buttons. It is a bit above the table, so the hall shows.
-pub const MENU_TARGET: Vec3 = Vec3::new(-0.44, 0.14, 0.02);
+/// The point the main menu looks at. It lies left of the table and the dealer, so they are on the
+/// right of the picture, beside the buttons. It is above the table, so the hall shows.
+pub const MENU_TARGET: Vec3 = Vec3::new(-0.54, 0.25, -0.05);
 
 /// The cloth is a half circle with its round side towards the player: its radius, and the
 /// middle of the circle on the z axis.
@@ -73,6 +75,18 @@ pub const DISCARD_PILE: Vec3 = Vec3::new(-0.34, 0.0, -0.22);
 /// Where the dealer's chip tray stands: the middle of its front edge. Behind the dealer's cards,
 /// between the shoe and the holder.
 pub const CHIP_TRAY: Vec3 = Vec3::new(-0.005, 0.0, -0.257);
+
+/// The dealer's wrists while the hands rest on the table, and how far each hand is turned: first the
+/// right one beside the holder, then the left one beside the shoe.
+pub const DEALER_HANDS: [(Vec3, f32); 2] = [
+    (Vec3::new(-0.240, 0.048, -0.350), 0.10),
+    (Vec3::new(0.284, 0.048, -0.404), -0.38),
+];
+
+/// The middle of a resting hand on the table: in front of its wrist.
+pub fn under_hand((wrist, turn): (Vec3, f32)) -> Vec3 {
+    wrist.with_y(0.0) + Quat::from_rotation_y(turn) * Vec3::Z * 0.07
+}
 
 /// The middle of the pile while the cards are shuffled: between the shoe and the holder, a bit
 /// closer to the player, so nothing stands in front of it.
@@ -171,7 +185,7 @@ fn is_cloth(point: Vec3) -> bool {
     point.z >= CLOTH_BACK && from_middle.length() <= CLOTH_RADIUS
 }
 
-/// Tests the table bounds and excludes the shoe, the discard pile and the chip tray.
+/// Tests the table bounds and excludes the shoe, the discard pile, the chip tray and the dealer's hands.
 pub(super) fn on_cloth(engine: &Engine, point: Vec2) -> bool {
     let Some(floor) = engine.point_at_height(point, 0.0) else {
         return false;
@@ -179,7 +193,8 @@ pub(super) fn on_cloth(engine: &Engine, point: Vec2) -> bool {
     if !is_cloth(floor) {
         return false;
     }
-    for (center, turn, size, [_, height]) in [
+    let hands = DEALER_HANDS.map(|hand| (under_hand(hand), hand.1, HAND, [0.0, HAND_HEIGHT]));
+    let boxes = [
         (SHOE, SHOE_TURN, dealing_shoe::SHOE, SHOE_HEIGHT),
         (DISCARD_PILE, 0.0, dealing_shoe::HOLDER, HOLDER_HEIGHT),
         (
@@ -188,7 +203,8 @@ pub(super) fn on_cloth(engine: &Engine, point: Vec2) -> bool {
             chip_tray::SIZE,
             [0.0, chip_tray::HIGHEST],
         ),
-    ] {
+    ];
+    for (center, turn, size, [_, height]) in boxes.into_iter().chain(hands) {
         let Some(top) = engine.point_at_height(point, height) else {
             continue;
         };

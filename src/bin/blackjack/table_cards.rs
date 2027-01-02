@@ -387,8 +387,18 @@ impl TableCards {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chip_tray;
+    use crate::{chip_tray, dealer};
     use loadoutlab_engine::glam::Vec3;
+
+    /// Many points of a card.
+    fn points(pose: Pose) -> impl Iterator<Item = Vec3> {
+        (0..25).map(move |number| {
+            let part = Vec3::new((number % 5) as f32, 0.0, (number / 5) as f32) / 4.0;
+            let size = Vec3::new(cards::WIDTH, 0.0, cards::LENGTH);
+            let corner = (part - Vec3::splat(0.5)).with_y(0.0) * size;
+            pose.position + pose.rotation * corner
+        })
+    }
 
     #[test]
     fn the_same_card_twice_is_two_things() {
@@ -444,15 +454,49 @@ mod tests {
             while table.is_moving() {
                 table.update(0.01);
                 for card in &table.cards {
-                    let pose = card.mover.pose();
-                    for number in 0..25 {
-                        let part = Vec3::new((number % 5) as f32, 0.0, (number / 5) as f32) / 4.0;
-                        let size = Vec3::new(cards::WIDTH, 0.0, cards::LENGTH);
-                        let corner = (part - Vec3::splat(0.5)).with_y(0.0) * size;
-                        let point = pose.position + pose.rotation * corner;
+                    for point in points(card.mover.pose()) {
                         assert!(point.y > 0.0, "{point} is below the table");
                         assert!(!dealing_shoe::hits_the_holder(point), "{point}, {used}");
                         assert!(!chip_tray::hits(point), "{point}, {used}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_card_goes_through_the_hands_of_the_dealer() {
+        let card = Card {
+            rank: Rank::Two,
+            suit: Suit::Clubs,
+        };
+        let player = (0..4).flat_map(|hand| (0..5).map(move |index| Place::Player { hand, index }));
+        let places = (0..12).map(Place::Dealer).chain(player);
+        for place in places {
+            for (sideways, into_the_shoe) in [(false, false), (false, true), (true, false)] {
+                // Only the player doubles, and only then a card lies across.
+                if sideways && matches!(place, Place::Dealer(_)) {
+                    continue;
+                }
+                let mut table = TableCards::new();
+                table.hands = 4;
+                table.stock.used = 200;
+                table.deal(card, place, true, sideways);
+                let mut lies = false;
+                while table.is_moving() || !lies {
+                    if !table.is_moving() {
+                        lies = true;
+                        if into_the_shoe {
+                            table.back_into_the_shoe(&Shoe::new());
+                        } else {
+                            table.collect();
+                        }
+                    }
+                    table.update(0.01);
+                    for card in &table.cards {
+                        for point in points(card.mover.pose()) {
+                            assert!(!dealer::hits_a_hand(point), "{place:?}: {point}");
+                        }
                     }
                 }
             }

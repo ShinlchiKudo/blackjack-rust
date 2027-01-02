@@ -16,8 +16,9 @@ pub const CASINO_LAMP: Light = Light {
         strength: 0.85,
         lamp: 0.36,
         contact: 0.75,
-        corner: Vec2::new(-0.80, -0.50),
-        size: Vec2::new(1.60, 0.95),
+        // Behind the table, too: there the dealer shadows herself.
+        corner: Vec2::new(-0.80, -0.80),
+        size: Vec2::new(1.60, 1.25),
     },
 };
 
@@ -47,4 +48,18 @@ pub const CHIP_SHINE: Shine = Shine {
     strength: 0.06,
     focus: 60.0,
     metal: 0.0,
+};
+
+/// Skin and eyes: a wide, weak glow.
+pub const SKIN_SHINE: Shine = Shine {
+    strength: 0.10,
+    focus: 22.0,
+    metal: 0.0,
+};
+
+/// Satin and hair: a wide, soft glow, partly in their own color.
+pub const SATIN_SHINE: Shine = Shine {
+    strength: 0.30,
+    focus: 12.0,
+    metal: 0.2,
 };

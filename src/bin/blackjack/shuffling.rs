@@ -505,7 +505,7 @@ fn shuffle(cards: &mut [MixedCard], order: &[usize], half: usize, round: usize) 
 mod tests {
     use super::*;
     use crate::cards::LENGTH;
-    use crate::chip_tray;
+    use crate::{chip_tray, dealer};
 
     /// What the shoe and the holder show when the cut card was reached, and the new cut.
     const CASES: [(usize, usize, usize); 5] = [
@@ -645,6 +645,7 @@ mod tests {
                             "{point} at {time}, {used}"
                         );
                         assert!(!chip_tray::hits(point), "{point} at {time}, {used}");
+                        assert!(!dealer::hits_a_hand(point), "{point} at {time}, {used}");
                     }
                 });
             }

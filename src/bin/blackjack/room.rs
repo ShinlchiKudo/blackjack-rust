@@ -13,7 +13,7 @@ use crate::furniture::{self, Shape};
 
 const FLOOR: f32 = -0.75;                   // The table is 75 cm high.
 const WALL: f32 = 5.0;                      // How far away the wall is, on every side,
-const HEIGHT: f32 = 2.0;                    // and how high. No window shows more of it.
+const HEIGHT: f32 = 2.6;                    // and how high. No window shows more of it.
 
 const HALL: &str = "textures/room-hall.png";
 const WIDTH: f32 = 100.0 / 180.0 * PI;      // How much of the circle the picture fills,
